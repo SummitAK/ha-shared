@@ -1,5 +1,5 @@
 blueprint:
-  name: Zooz Smart Switch Suite (ZEN71/72/76/77/32/35) v0.7.0-beta.2 BETA
+  name: Zooz Smart Switch Suite (ZEN71/72/76/77/32/35) v0.7.0-beta.3 BETA
   description: 'One blueprint to configure and automate Zooz Z-Wave switches: ZEN71/ZEN76
     (on/off), ZEN72/ZEN77 (dimmers), ZEN32/ZEN35 (scene controllers).
 
@@ -39,8 +39,12 @@ blueprint:
 
 
     Parameter maps verified against the Z-Wave JS device database (zwave-js config
-    files for ZEN71/72/76/77/32/35, Oct 2026). **Version:** 0.7.0-beta.2 (BETA - test
+    files for ZEN71/72/76/77/32/35, Oct 2026). **Version:** 0.7.0-beta.3 (BETA - test
     install only; production automations stay on 0.6.x until this is promoted)
+
+
+    **v0.7.0-beta.3:** Brings in the v0.6.2 production change (LED options report
+    field and Logbook line).
 
 
     **v0.7.0-beta.2:** Brings in the v0.6.1 production change (opposite-state LED
@@ -62,6 +66,14 @@ blueprint:
     is actually reachable - the Z-Wave JS entry is loaded and the switch''s own light/switch
     entity has a real state - instead of trusting restored entity states, which let
     writes fail with "No zwave_js nodes found" after a Z-Wave JS restart.
+
+
+    **v0.6.2:** "LED options for this switch" sits right after the brightness-scale
+    setting. Its description is a reference table of the LED colors and brightness
+    levels each model and firmware supports, and (on by default) every save and
+    every Home Assistant start writes one Logbook line naming the detected model,
+    firmware, colors and brightness levels for this switch - the blueprint form itself
+    cannot read the device, so the Logbook line is where auto-detect shows its result.
 
 
     **v0.6.1:** Opposite-state LED color now works on every ZEN7x (parameter 21
@@ -221,6 +233,27 @@ blueprint:
               multiple: false
               custom_value: false
               sort: false
+        led_capability_report:
+          name: LED options for this switch (report to Logbook)
+          description: "What each model and firmware supports (the form cannot read
+            the device, so turn this on to have each save and each Home Assistant start
+            write the detected model, firmware, colors and brightness levels to the
+            Logbook).\n\n| Model (firmware) | LED colors | Brightness | LED color
+            while on |\n|---|---|---|---|\n| ZEN71, ZEN76 (4.x) | White, Blue, Green,
+            Red | Low 30% / Medium 60% / Bright 100% | Off, White, Blue, Green, Red
+            (param 21 ZEN71, 20 ZEN76) |\n| ZEN72 (4.x), ZEN77 (5.x) | White, Blue,
+            Green, Red | Low 30% / Medium 60% / Bright 100% | Off, White, Blue, Green,
+            Red (param 36 ZEN72, 37 ZEN77) |\n| ZEN32 3.30-9.x (800 series) | White,
+            Blue, Green, Red, Magenta, Yellow, Cyan | 1-10 (10%-100%) | per-button LED
+            tracking |\n| ZEN32 below 3.30 or 10.x (700 series) | 7 colors from 2.10
+            / 10.40, else 4 | Low / Medium / Bright | per-button LED tracking |\n|
+            ZEN35 1.40+ | White, Blue, Green, Red, Magenta, Yellow, Cyan | 1-10 (10%-100%)
+            | per-button LED tracking |\n\nOn 4-color models Magenta is sent as Red,
+            Yellow as White and Cyan as Blue; on Low/Medium/Bright models the 1-10 picks
+            fold to the nearest of the three."
+          default: true
+          selector:
+            boolean: {}
         debug_logging:
           name: Debug logging
           description: Write received button events to the Logbook.
@@ -1672,6 +1705,7 @@ variables:
     | string %} {% set p = sw.split(''.'') %} {{ (p[0] | int(0)) * 100 + ((p[1] if
     p | length > 1 else ''0'') | int(0)) }}'
   led_scale_override: !input led_scale_override
+  led_capability_report: !input led_capability_report
   led_scale_new: "{%- if led_scale_override == 'auto' -%}\n  {%- if model_key == 'zen32'
     -%}{{ 330 <= device_fw_code | int(0) < 1000 }}\n  {%- elif model_key == 'zen35'
     -%}{{ device_fw_code | int(0) >= 140 }}\n  {%- else -%}{{ false }}\n  {%- endif
@@ -2525,6 +2559,24 @@ actions:
             device_id: '{{ controller_id }}'
         - delay:
             milliseconds: 300
+    - alias: Report this switch's LED options (model, firmware, colors, brightness)
+      if:
+      - condition: template
+        value_template: '{{ led_capability_report }}'
+      then:
+      - action: logbook.log
+        continue_on_error: true
+        data:
+          name: Zooz Smart Switch
+          message: "{{ device_model }} firmware {{ device_attr(controller_id, 'sw_version')
+            or 'unknown' }}: LED colors {{ 'White, Blue, Green, Red, Magenta, Yellow,
+            Cyan' if is_extended_color else 'White, Blue, Green, Red (Magenta sent as
+            Red, Yellow as White, Cyan as Blue)' }}; brightness {{ '1-10 (10%-100%)'
+            if led_scale_new else 'Low 30% / Medium 60% / Bright 100% (1-10 picks fold
+            to these)' }}{{ ' (scale forced by override)' if led_scale_override != 'auto'
+            else '' }}{{ '; LED color while on: Off/White/Blue/Green/Red' if model_key
+            in ['zen71', 'zen72', 'zen76', 'zen77'] else '; per-button LED colors on
+            the device page' }}."
     - alias: Log applied settings when debug logging is on
       enabled: !input debug_logging
       action: logbook.log
