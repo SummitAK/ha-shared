@@ -1,5 +1,5 @@
 blueprint:
-  name: Fan Countdown v1.1.0
+  name: Fan Countdown v1.1.1
   description: 'Shuts a fan off after a run time you pick with a dashboard slider (default
     2 hours), with LED colors for off and on. Built for a fan on a Zooz ZEN71/ZEN76
     switch; other switches work too, without the LED and backstop features.
@@ -29,7 +29,11 @@ blueprint:
     minutes (slider).
 
 
-    **Version:** 1.1.0
+    **Version:** 1.1.1
+
+
+    **v1.1.1:** Startup settings run only when Home Assistant starts or this automation
+    is saved, not whenever any automation is saved.
 
 
     **v1.1.0:** LED "Always on" mode with color and brightness set on every change
@@ -346,6 +350,9 @@ actions:
     conditions:
     - condition: trigger
       id: setup
+    - condition: template
+      value_template: '{{ trigger.platform == ''homeassistant'' or (this is defined
+        and (as_timestamp(now()) - as_timestamp(this.last_changed, 0)) < 15) }}'
     sequence:
     - if:
       - condition: template

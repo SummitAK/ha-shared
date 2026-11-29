@@ -1,5 +1,5 @@
 blueprint:
-  name: Bath Fan & Heat Lamp v1.1.0
+  name: Bath Fan & Heat Lamp v1.1.1
   description: 'One automation per bathroom for an exhaust fan and a heat lamp on Zooz
     ZEN71/ZEN76 switches (other switches work too; the LED features are then skipped).
 
@@ -42,7 +42,11 @@ blueprint:
     survive a restart.
 
 
-    **Version:** 1.1.0
+    **Version:** 1.1.1
+
+
+    **v1.1.1:** Startup settings run only when Home Assistant starts or this automation
+    is saved, not whenever any automation is saved.
 
 
     **v1.1.0:** LED "Always on" mode with color and brightness set on every change
@@ -933,6 +937,9 @@ actions:
     conditions:
     - condition: trigger
       id: setup
+    - condition: template
+      value_template: '{{ trigger.platform == ''homeassistant'' or (this is defined
+        and (as_timestamp(now()) - as_timestamp(this.last_changed, 0)) < 15) }}'
     sequence:
     - if:
       - condition: template
