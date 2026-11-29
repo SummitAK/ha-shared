@@ -1,5 +1,5 @@
 blueprint:
-  name: Zooz Smart Switch Suite (ZEN71/72/76/77/32/35) v0.6.2
+  name: Zooz Smart Switch Suite (ZEN71/72/76/77/32/35) v0.7.0
   description: 'One blueprint to configure and automate Zooz Z-Wave switches: ZEN71/ZEN76
     (on/off), ZEN72/ZEN77 (dimmers), ZEN32/ZEN35 (scene controllers).
 
@@ -36,7 +36,16 @@ blueprint:
 
 
     Parameter maps verified against the Z-Wave JS device database (zwave-js config
-    files for ZEN71/72/76/77/32/35, Oct 2026). **Version:** 0.6.2
+    files for ZEN71/72/76/77/32/35, Oct 2026). **Version:** 0.7.0
+
+
+    **v0.7.0:** Live LED (ZEN7x, optional): the LED stays in "Always on" mode and
+    its color and brightness are set on every on/off change of the switch (for a
+    no-load remote, of the light it follows) - the switch''s own "LED color while
+    on" ignores the brightness setting, so this is the only way to get a brighter
+    LED while on. "Off" brightness follows the sun: 60% in daylight, 30% from dusk
+    to sunrise by default. When on, it replaces the LED mode, color, brightness and
+    opposite-color settings and turns off the LED''s confirm-configuration flash.
 
 
     **v0.6.2:** "LED options for this switch" sits right after the brightness-scale
@@ -844,6 +853,87 @@ blueprint:
           default: []
           selector:
             action: {}
+    live_led_section:
+      name: Live LED (ZEN7x)
+      icon: mdi:led-on
+      collapsed: true
+      input:
+        cfg_live_led:
+          name: Live LED
+          description: Keep the LED always on and set its color and brightness on
+            every on/off change (this switch's light, or for a no-load remote the
+            light it follows). Replaces the LED mode, color, brightness and opposite-color
+            settings above and turns off the confirm-configuration flash. ZEN71/72/76/77
+            only. If Home Assistant is down the LED keeps its last color.
+          default: false
+          selector:
+            boolean: {}
+        live_on_color:
+          name: Live LED - color while on
+          default: white
+          selector:
+            select:
+              options: &live_color_opts
+              - label: White
+                value: white
+              - label: Blue
+                value: blue
+              - label: Green
+                value: green
+              - label: Red
+                value: red
+        live_on_brightness:
+          name: Live LED - brightness while on
+          default: bright
+          selector:
+            select:
+              options: &live_bri_opts
+              - label: Bright (100%)
+                value: bright
+              - label: Medium (60%)
+                value: medium
+              - label: Low (30%)
+                value: low
+        live_off_color:
+          name: Live LED - color while off
+          default: green
+          selector:
+            select:
+              options: *live_color_opts
+        live_off_brightness_day:
+          name: Live LED - brightness while off, daylight
+          default: medium
+          selector:
+            select:
+              options: *live_bri_opts
+        live_off_brightness_night:
+          name: Live LED - brightness while off, dusk to sunrise
+          default: low
+          selector:
+            select:
+              options: *live_bri_opts
+        live_dusk_elevation:
+          name: Night brightness starts when the sun sets below (degrees)
+          description: -6 = civil dusk.
+          default: -6
+          selector:
+            number:
+              min: -18
+              max: 10
+              step: 0.5
+              mode: box
+              unit_of_measurement: °
+        live_sunrise_elevation:
+          name: Daylight brightness starts when the sun rises above (degrees)
+          description: 0 = sunrise.
+          default: 0
+          selector:
+            number:
+              min: -18
+              max: 10
+              step: 0.5
+              mode: box
+              unit_of_measurement: °
     follow_section:
       name: Follow light (LED / state mirror)
       icon: mdi:link-variant
@@ -922,6 +1012,8 @@ mode: parallel
 max: 10
 trigger_variables:
   mirror_entity_tv: !input mirror_entity
+  controller_tv: !input zooz_switch
+  live_led_tv: !input cfg_live_led
 variables:
   controller_id: !input zooz_switch
   mirror_entity: !input mirror_entity
@@ -961,6 +1053,27 @@ variables:
     {%- else -%}{{ false }}
 
     {%- endif -%}'
+  live_led: !input cfg_live_led
+  live_active: '{{ live_led and model_key in [''zen71'', ''zen72'', ''zen76'', ''zen77''] }}'
+  live_on_color: !input live_on_color
+  live_on_bri: !input live_on_brightness
+  live_off_color: !input live_off_color
+  live_off_bri_day: !input live_off_brightness_day
+  live_off_bri_night: !input live_off_brightness_night
+  live_dusk_elev: !input live_dusk_elevation
+  live_sunrise_elev: !input live_sunrise_elevation
+  live_night: '{% set e = state_attr(''sun.sun'', ''elevation'') | float(0) %}{{ (e < (live_sunrise_elev | float)) if state_attr(''sun.sun'', ''rising'') else (e < (live_dusk_elev | float)) }}'
+  live_is_on: '{{ self_entity != '''' and is_state(self_entity, ''on'') }}'
+  live_color_code:
+    white: '0'
+    blue: '1'
+    green: '2'
+    red: '3'
+  live_color_now: '{{ live_color_code[live_on_color if live_is_on else live_off_color] }}'
+  live_bri_now: '{{ live_on_bri if live_is_on else (live_off_bri_night if live_night else live_off_bri_day) }}'
+  led_mode_in: !input cfg_led_mode
+  led_color_in: !input cfg_led_color
+  led_brightness_in: !input cfg_led_brightness
   param_map:
     zen71:
       orientation: 1
@@ -973,6 +1086,7 @@ variables:
       smart_mode: 11
       scene_control: 9
       opposite_led: 21
+      led_confirm: 19
     zen72:
       orientation: 1
       led_mode: 2
@@ -993,6 +1107,7 @@ variables:
       local_dimming_speed: 16
       night_light: 22
       opposite_led: 36
+      led_confirm: 32
     zen76:
       orientation: 1
       led_mode: 2
@@ -1004,6 +1119,7 @@ variables:
       smart_mode: 12
       scene_control: 10
       opposite_led: 20
+      led_confirm: 18
     zen77:
       orientation: 1
       led_mode: 2
@@ -1025,6 +1141,7 @@ variables:
       night_light: 22
       local_programming: 26
       opposite_led: 37
+      led_confirm: 32
     zen32:
       led_mode: 1
       led_color: 6
@@ -1117,11 +1234,13 @@ variables:
   - key: orientation
     raw: !input cfg_orientation
   - key: led_mode
-    raw: !input cfg_led_mode
+    raw: '{{ ''3'' if live_active else led_mode_in }}'
   - key: led_color
-    raw: !input cfg_led_color
+    raw: '{{ live_color_now if live_active else led_color_in }}'
   - key: led_brightness
-    raw: !input cfg_led_brightness
+    raw: '{{ live_bri_now if live_active else led_brightness_in }}'
+  - key: led_confirm
+    raw: '{{ ''1'' if live_active else ''nc'' }}'
   - key: auto_off
     raw: !input cfg_auto_off
   - key: auto_on
@@ -1153,7 +1272,7 @@ variables:
   - key: local_programming
     raw: !input cfg_local_programming
   - key: opposite_led
-    raw: '{{ opposite_raw }}'
+    raw: '{{ ''nc'' if live_active else opposite_raw }}'
   step_enable: !input step_enable
   step_style: !input step_style
   step_key_up: !input step_key_up
@@ -1222,6 +1341,30 @@ triggers:
   event_data:
     entity_id: !input mirror_entity
   enabled: '{{ mirror_entity_tv not in [none, ''''] }}'
+- alias: Live LED - switch turned on
+  id: LiveLed
+  trigger: template
+  value_template: '{% set ents = device_entities(controller_tv) %}{% set e = (ents | select(''match'', ''light\.'') | list + ents | select(''match'', ''switch\.'') | list) | first | default('''') %}{{ e != '''' and is_state(e, ''on'') }}'
+  enabled: '{{ live_led_tv }}'
+- alias: Live LED - switch turned off
+  id: LiveLed
+  trigger: template
+  value_template: '{% set ents = device_entities(controller_tv) %}{% set e = (ents | select(''match'', ''light\.'') | list + ents | select(''match'', ''switch\.'') | list) | first | default('''') %}{{ e != '''' and is_state(e, ''off'') }}'
+  enabled: '{{ live_led_tv }}'
+- alias: Live LED - dusk
+  id: LiveSun
+  trigger: numeric_state
+  entity_id: sun.sun
+  attribute: elevation
+  below: !input live_dusk_elevation
+  enabled: '{{ live_led_tv }}'
+- alias: Live LED - sunrise
+  id: LiveSun
+  trigger: numeric_state
+  entity_id: sun.sun
+  attribute: elevation
+  above: !input live_sunrise_elevation
+  enabled: '{{ live_led_tv }}'
 actions:
 - choose:
   - alias: Handle a button event
@@ -1398,6 +1541,25 @@ actions:
         name: Zooz Smart Switch
         message: '{{ device_model }}: followed {{ mirror_entity }} -> {{ target_state
           }}'
+  - alias: Live LED - set color and brightness for the switch's on/off state
+    conditions: '{{ trigger.id in [''LiveLed'', ''LiveSun''] and live_active and not (trigger.id == ''LiveSun'' and live_is_on) }}'
+    sequence:
+    - variables:
+        model_params: '{{ param_map.get(model_key, {}) }}'
+    - action: zwave_js.set_config_parameter
+      continue_on_error: true
+      data:
+        parameter: '{{ model_params[''led_color''] }}'
+        value: '{{ live_color_now | int }}'
+      target:
+        device_id: '{{ controller_id }}'
+    - action: zwave_js.set_config_parameter
+      continue_on_error: true
+      data:
+        parameter: '{{ model_params[''led_brightness''] }}'
+        value: '{{ brightness_map_legacy[live_bri_now] | int }}'
+      target:
+        device_id: '{{ controller_id }}'
   - alias: Apply configuration parameters to the switch
     conditions: "{{ trigger.id == 'HassStart'\n   or (trigger.id == 'AutomationUpdate'
       and this is defined\n       and (as_timestamp(now())\n            - as_timestamp(this.last_changed,
