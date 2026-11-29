@@ -18,6 +18,8 @@ blueprints/automation/summitak/
   zooz_smart_switch.yaml            Zooz Smart Switch Suite (ZEN71/72/76/77/32/35 config + paddle actions)
   zen32_scene_controller.yaml       ZEN32/ZEN35 scene controller: 5-button actions + LED tracking (fork of rwalker777)
   hvac_door_open_protection.yaml    HVAC door-open AC lockout (Ecobee) - HI only for now
+  bath_fan_heatlamp.yaml            Bath exhaust fan + heat lamp: tap countdowns, heat lamp limit/interlock, LED colors, optional humidity
+  fan_countdown.yaml                Fan shut-off countdown from a run-time slider, LED colors, switch auto-off backstop
 dashboards/
   az/lights-control.json            AZ "Lights" dashboard (storage-mode config)
   hi/lights-control.json            HI "Lights" dashboard (storage-mode config)
