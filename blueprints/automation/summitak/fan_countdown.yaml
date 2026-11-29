@@ -1,5 +1,5 @@
 blueprint:
-  name: Fan Countdown v1.0.0
+  name: Fan Countdown v1.1.0
   description: 'Shuts a fan off after a run time you pick with a dashboard slider (default
     2 hours), with LED colors for off and on. Built for a fan on a Zooz ZEN71/ZEN76
     switch; other switches work too, without the LED and backstop features.
@@ -16,17 +16,24 @@ blueprint:
     if Home Assistant is down.
 
 
-    **LEDs (ZEN71/ZEN76):** off = Red 30%, on = Blue 100% by default. The blueprint
-    sets LED mode "On when load is off" and turns off the confirm-configuration flash,
-    so set the LED fields of the Zooz Smart Switch Suite automation for this switch
-    to "No change".
+    **LEDs (ZEN71/ZEN76):** off = Red, on = Blue 100% by default. "Off" brightness
+    is 60% in daylight and 30% from dusk to sunrise (sun elevation, adjustable). The
+    blueprint puts the LED in "Always on" mode and sets color and brightness itself
+    on every change (the switch''s separate "LED color while on" ignores brightness),
+    and turns off the confirm-configuration flash, so set the LED fields of the Zooz
+    Smart Switch Suite automation for this switch to "No change". If Home Assistant
+    is down the LED keeps its last color.
 
 
     **Needs:** a timer helper (Restore on) and a number helper for the run time in
     minutes (slider).
 
 
-    **Version:** 1.0.0
+    **Version:** 1.1.0
+
+
+    **v1.1.0:** LED "Always on" mode with color and brightness set on every change
+    (on-state brightness now works); day/night off brightness by sun elevation.
 
 
     **v1.0.0:** First release (Rear Deck Ceiling Fans).'
@@ -97,7 +104,7 @@ blueprint:
               - label: Red
                 value: red
         off_brightness:
-          name: Fan off - brightness
+          name: Fan off - brightness at night (dusk to sunrise)
           default: low
           selector:
             select:
@@ -108,6 +115,34 @@ blueprint:
                 value: medium
               - label: Low (30%)
                 value: low
+        off_brightness_day:
+          name: Fan off - brightness in daylight
+          default: medium
+          selector:
+            select:
+              options: *bri_opts
+        dusk_elevation:
+          name: Night brightness starts when the sun sets below (degrees)
+          description: -6 = civil dusk.
+          default: -6
+          selector:
+            number:
+              min: -18
+              max: 10
+              step: 0.5
+              mode: box
+              unit_of_measurement: °
+        sunrise_elevation:
+          name: Daylight brightness starts when the sun rises above (degrees)
+          description: 0 = sunrise.
+          default: 0
+          selector:
+            number:
+              min: -18
+              max: 10
+              step: 0.5
+              mode: box
+              unit_of_measurement: °
         on_color:
           name: Fan on - color
           default: blue
@@ -154,6 +189,18 @@ triggers:
   - unavailable
   - unknown
   id: run_time
+- alias: Dusk - night LED brightness
+  trigger: numeric_state
+  entity_id: sun.sun
+  attribute: elevation
+  below: !input dusk_elevation
+  id: sun
+- alias: Sunrise - daylight LED brightness
+  trigger: numeric_state
+  entity_id: sun.sun
+  attribute: elevation
+  above: !input sunrise_elevation
+  id: sun
 - alias: Home Assistant started
   trigger: homeassistant
   event: start
@@ -169,7 +216,10 @@ variables:
   backstop: !input hardware_backstop
   margin: !input backstop_margin
   off_color: !input off_color
-  off_bri: !input off_brightness
+  off_bri_night: !input off_brightness
+  off_bri_day: !input off_brightness_day
+  dusk_elev: !input dusk_elevation
+  sunrise_elev: !input sunrise_elevation
   on_color: !input on_color
   on_bri: !input on_brightness
   main_map:
@@ -177,19 +227,16 @@ variables:
     blue: 1
     green: 2
     red: 3
-  opp_map:
-    'off': 0
-    white: 1
-    blue: 2
-    green: 3
-    red: 4
   bri_map:
     bright: 0
     medium: 1
     low: 2
+  night: "{% set e = state_attr('sun.sun', 'elevation') | float(0) %}{{ (e < (sunrise_elev\
+    \ | float)) if state_attr('sun.sun', 'rising') else (e < (dusk_elev | float))\
+    \ }}"
+  off_bri: '{{ off_bri_night if night else off_bri_day }}'
   model: '{{ device_attr(device_id(fan), ''model'') or '''' }}'
   zooz: '{{ model.startswith(''ZEN71'') or model.startswith(''ZEN76'') }}'
-  opp_param: '{{ 20 if model.startswith(''ZEN76'') else 21 }}'
 actions:
 - variables:
     minutes: '{{ states(run_time) | int(120) }}'
@@ -208,13 +255,20 @@ actions:
       - condition: template
         value_template: '{{ zooz }}'
       then:
-      - action: zwave_js.set_config_parameter
-        target:
-          entity_id: '{{ fan }}'
-        data:
-          parameter: 15
-          value: '{{ bri_map[on_bri] }}'
-        continue_on_error: true
+      - repeat:
+          for_each:
+          - p: 14
+            v: '{{ main_map[on_color] }}'
+          - p: 15
+            v: '{{ bri_map[on_bri] }}'
+          sequence:
+          - action: zwave_js.set_config_parameter
+            target:
+              entity_id: '{{ fan }}'
+            data:
+              parameter: '{{ repeat.item.p }}'
+              value: '{{ repeat.item.v }}'
+            continue_on_error: true
   - alias: Fan off - cancel the countdown, dim LED
     conditions:
     - condition: trigger
@@ -227,13 +281,20 @@ actions:
       - condition: template
         value_template: '{{ zooz and trigger.to_state.state == ''off'' }}'
       then:
-      - action: zwave_js.set_config_parameter
-        target:
-          entity_id: '{{ fan }}'
-        data:
-          parameter: 15
-          value: '{{ bri_map[off_bri] }}'
-        continue_on_error: true
+      - repeat:
+          for_each:
+          - p: 14
+            v: '{{ main_map[off_color] }}'
+          - p: 15
+            v: '{{ bri_map[off_bri] }}'
+          sequence:
+          - action: zwave_js.set_config_parameter
+            target:
+              entity_id: '{{ fan }}'
+            data:
+              parameter: '{{ repeat.item.p }}'
+              value: '{{ repeat.item.v }}'
+            continue_on_error: true
   - alias: Countdown finished - fan off
     conditions:
     - condition: trigger
@@ -267,6 +328,20 @@ actions:
           parameter: 3
           value: '{{ minutes + (margin | int) }}'
         continue_on_error: true
+  - alias: Dusk or sunrise - switch the off-state LED brightness
+    conditions:
+    - condition: trigger
+      id: sun
+    - condition: template
+      value_template: '{{ zooz and is_state(fan, ''off'') }}'
+    sequence:
+    - action: zwave_js.set_config_parameter
+      target:
+        entity_id: '{{ fan }}'
+      data:
+        parameter: 15
+        value: '{{ bri_map[off_bri] }}'
+      continue_on_error: true
   - alias: Startup / saved - line up the countdown and set the LEDs
     conditions:
     - condition: trigger
@@ -295,9 +370,8 @@ actions:
           {% set w = [] %}
           {% if zooz %}
             {% set w = [
-              {'p': 2, 'v': 0}, {'p': 19, 'v': 1},
-              {'p': 14, 'v': main_map[off_color]},
-              {'p': opp_param, 'v': opp_map[on_color]},
+              {'p': 2, 'v': 3}, {'p': 19, 'v': 1},
+              {'p': 14, 'v': main_map[on_color if is_state(fan, 'on') else off_color]},
               {'p': 15, 'v': bri_map[on_bri if is_state(fan, 'on') else off_bri]}] %}
             {% if backstop %}
               {% set w = w + [{'p': 3, 'v': minutes + (margin | int)}] %}

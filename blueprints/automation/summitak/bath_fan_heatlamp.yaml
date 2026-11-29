@@ -1,29 +1,36 @@
 blueprint:
-  name: Bath Fan & Heat Lamp v1.0.0
+  name: Bath Fan & Heat Lamp v1.1.0
   description: 'One automation per bathroom for an exhaust fan and a heat lamp on Zooz
     ZEN71/ZEN76 switches (other switches work too; the LED features are then skipped).
 
 
     **Fan:** paddle taps start a countdown - 1 tap = 10 min, 2 taps = 20, 3 taps =
     30, 4 taps = 40 (minutes adjustable). Turning the fan on any other way (app, dashboard,
-    voice) starts the 1-tap countdown. Starting the fan''s timer from a dashboard turns
-    the fan on. Turning the fan off cancels the countdown and turns the heat lamp off.
+    voice, the heat lamp) starts the 1-tap countdown. Starting the fan''s timer from
+    a dashboard turns the fan on. Turning the fan off cancels the countdown and turns
+    the heat lamp off.
 
 
-    **Heat lamp:** only runs with the fan. Turning it on turns the fan on; if the fan
-    can''t run, the heat lamp is turned off. Every heat lamp run is capped at 15 minutes
-    (adjustable), from any source, and the switch''s own auto turn-off timer is set
-    to the same limit as a backstop that works even if Home Assistant is down. When
-    the heat lamp goes off, the fan keeps running 3 more minutes (adjustable) - longer
-    if you picked a longer fan countdown.
+    **Heat lamp:** only runs with the fan. Turning it on checks the fan: if the fan
+    is off it is turned on, exactly as if you had turned it on yourself (1-tap countdown,
+    1-tap color); if the fan is already running its countdown and color are left alone.
+    If the fan cannot run, the heat lamp is turned off. Every heat lamp run is capped
+    at 15 minutes (adjustable), and the switch''s own auto turn-off timer is set to
+    the same limit as a backstop. If the fan''s countdown ends while the heat lamp
+    is still on, the fan keeps running. When the heat lamp goes off, the fan gets
+    a 3-minute run-on (adjustable) with the LED flashing red - unless more than 3
+    minutes are already left on the fan (or always, if you choose).
 
 
-    **LEDs (ZEN71/ZEN76):** fan off = Red 30%; fan on = 100% in a color per countdown
-    level (10 min Blue, 20 min Green, 30 min White, 40 min White - the ZEN71 has
-    only four LED colors and Red is kept for off). Heat lamp off = Blue 30%, on = Green
-    100%. The blueprint sets LED mode "On when load is off" and turns off the LED''s
-    confirm-configuration flash, so set the LED fields of the Zooz Smart Switch Suite
-    automation for these switches to "No change".
+    **LEDs (ZEN71/ZEN76):** the blueprint puts the LED in "Always on" mode and sets
+    the color and brightness itself on every change, because the switch''s separate
+    "LED color while on" ignores the brightness setting. Fan off = Red; fan on =
+    100% in a color per countdown level (10 min Blue, 20 min Green, 30 and 40 min
+    White - the ZEN71 has four LED colors and Red is kept for off). Heat lamp off
+    = Blue, on = Green 100%. "Off" brightness is 60% in daylight and 30% from dusk
+    to sunrise (sun elevation, adjustable). The LED also turns off the confirm-configuration
+    flash, so set the LED fields of the Zooz Smart Switch Suite automation for these
+    switches to "No change". If Home Assistant is down the LED keeps its last color.
 
 
     **Humidity (optional):** pick a humidity sensor to start the fan when humidity
@@ -35,7 +42,14 @@ blueprint:
     survive a restart.
 
 
-    **Version:** 1.0.0
+    **Version:** 1.1.0
+
+
+    **v1.1.0:** LED "Always on" mode with color and brightness set on every change
+    (on-state brightness now works); day/night off brightness by sun elevation; the
+    heat lamp turns the fan on through the normal fan-on path and never changes a
+    running fan; fan held on while the heat lamp runs; heat lamp off starts a 3-minute
+    run-on with a red flashing LED.
 
 
     **v1.0.0:** First release (replaces the MS Bath tap-countdown automations and
@@ -149,6 +163,21 @@ blueprint:
               step: 1
               mode: box
               unit_of_measurement: min
+        runon_mode:
+          name: When the heat lamp goes off
+          default: extend
+          selector:
+            select:
+              options:
+              - label: Run-on, unless more time is already left on the fan
+                value: extend
+              - label: Always switch the fan to the run-on countdown
+                value: always
+        runon_flash:
+          name: Flash the fan LED during the run-on
+          default: true
+          selector:
+            boolean: {}
         heatlamp_hardware_backstop:
           name: Set the heat lamp switch's own auto turn-off to the run limit
           description: Zooz parameter 3. Turns the heat lamp off on time even when
@@ -176,7 +205,7 @@ blueprint:
               - label: Red
                 value: red
         fan_off_brightness:
-          name: Fan off - brightness
+          name: Fan off - brightness at night (dusk to sunrise)
           default: low
           selector:
             select:
@@ -187,6 +216,12 @@ blueprint:
                 value: medium
               - label: Low (30%)
                 value: low
+        fan_off_brightness_day:
+          name: Fan off - brightness in daylight
+          default: medium
+          selector:
+            select:
+              options: *bri_opts
         fan_on_brightness:
           name: Fan on - brightness
           default: bright
@@ -226,8 +261,14 @@ blueprint:
             select:
               options: *color_opts
         heat_off_brightness:
-          name: Heat lamp off - brightness
+          name: Heat lamp off - brightness at night (dusk to sunrise)
           default: low
+          selector:
+            select:
+              options: *bri_opts
+        heat_off_brightness_day:
+          name: Heat lamp off - brightness in daylight
+          default: medium
           selector:
             select:
               options: *bri_opts
@@ -243,6 +284,28 @@ blueprint:
           selector:
             select:
               options: *bri_opts
+        dusk_elevation:
+          name: Night brightness starts when the sun sets below (degrees)
+          description: -6 = civil dusk.
+          default: -6
+          selector:
+            number:
+              min: -18
+              max: 10
+              step: 0.5
+              mode: box
+              unit_of_measurement: °
+        sunrise_elevation:
+          name: Daylight brightness starts when the sun rises above (degrees)
+          description: 0 = sunrise.
+          default: 0
+          selector:
+            number:
+              min: -18
+              max: 10
+              step: 0.5
+              mode: box
+              unit_of_measurement: °
         tap_blink:
           name: Blink the fan LED once per tap
           description: Extra confirmation of the tap count (the countdown color already
@@ -297,8 +360,8 @@ blueprint:
               step: 5
               mode: box
               unit_of_measurement: min
-mode: queued
-max: 30
+mode: parallel
+max: 20
 max_exceeded: silent
 trigger_variables:
   hum_tv: !input humidity_sensor
@@ -372,6 +435,18 @@ triggers:
     and (states(hum_tv) | float(0)) >= (hum_start_tv | float(0)) }}'
   id: humidity_high
   enabled: '{{ hum_tv not in [none, ''''] }}'
+- alias: Dusk - night LED brightness
+  trigger: numeric_state
+  entity_id: sun.sun
+  attribute: elevation
+  below: !input dusk_elevation
+  id: sun
+- alias: Sunrise - daylight LED brightness
+  trigger: numeric_state
+  entity_id: sun.sun
+  attribute: elevation
+  above: !input sunrise_elevation
+  id: sun
 - alias: Home Assistant started
   trigger: homeassistant
   event: start
@@ -397,14 +472,20 @@ variables:
   - !input level4_color
   heat_minutes: !input heatlamp_minutes
   runon: !input fan_runon_minutes
+  runon_mode: !input runon_mode
+  runon_flash: !input runon_flash
   heat_backstop: !input heatlamp_hardware_backstop
   fan_off_color: !input fan_off_color
-  fan_off_bri: !input fan_off_brightness
+  fan_off_bri_night: !input fan_off_brightness
+  fan_off_bri_day: !input fan_off_brightness_day
   fan_on_bri: !input fan_on_brightness
   heat_off_color: !input heat_off_color
-  heat_off_bri: !input heat_off_brightness
+  heat_off_bri_night: !input heat_off_brightness
+  heat_off_bri_day: !input heat_off_brightness_day
   heat_on_color: !input heat_on_color
   heat_on_bri: !input heat_on_brightness
+  dusk_elev: !input dusk_elevation
+  sunrise_elev: !input sunrise_elevation
   blink: !input tap_blink
   hum: !input humidity_sensor
   hum_hold: !input humidity_hold
@@ -414,22 +495,19 @@ variables:
     blue: 1
     green: 2
     red: 3
-  opp_map:
-    'off': 0
-    white: 1
-    blue: 2
-    green: 3
-    red: 4
   bri_map:
     bright: 0
     medium: 1
     low: 2
+  night: "{% set e = state_attr('sun.sun', 'elevation') | float(0) %}{{ (e < (sunrise_elev\
+    \ | float)) if state_attr('sun.sun', 'rising') else (e < (dusk_elev | float))\
+    \ }}"
+  fan_off_bri: '{{ fan_off_bri_night if night else fan_off_bri_day }}'
+  heat_off_bri: '{{ heat_off_bri_night if night else heat_off_bri_day }}'
   fan_model: '{{ device_attr(device_id(fan), ''model'') or '''' }}'
   heat_model: '{{ device_attr(device_id(heat), ''model'') or '''' }}'
   fan_led: '{{ fan_model.startswith(''ZEN71'') or fan_model.startswith(''ZEN76'') }}'
   heat_led: '{{ heat_model.startswith(''ZEN71'') or heat_model.startswith(''ZEN76'') }}'
-  fan_opp: '{{ 20 if fan_model.startswith(''ZEN76'') else 21 }}'
-  heat_opp: '{{ 20 if heat_model.startswith(''ZEN76'') else 21 }}'
 actions:
 - choose:
   - alias: Fan paddle tapped - start the countdown for 1-4 taps
@@ -451,18 +529,11 @@ actions:
       - condition: template
         value_template: '{{ blink and fan_led }}'
       then:
+      - delay:
+          seconds: 2
       - repeat:
           count: '{{ lvl }}'
           sequence:
-          - action: zwave_js.set_config_parameter
-            target:
-              entity_id: '{{ fan }}'
-            data:
-              parameter: 2
-              value: 3
-            continue_on_error: true
-          - delay:
-              milliseconds: 700
           - action: zwave_js.set_config_parameter
             target:
               entity_id: '{{ fan }}'
@@ -472,29 +543,43 @@ actions:
             continue_on_error: true
           - delay:
               milliseconds: 700
-      - action: zwave_js.set_config_parameter
-        target:
-          entity_id: '{{ fan }}'
-        data:
-          parameter: 2
-          value: 0
-        continue_on_error: true
-  - alias: Fan turned on - bright LED; start the 1-tap countdown if none is running
+          - action: zwave_js.set_config_parameter
+            target:
+              entity_id: '{{ fan }}'
+            data:
+              parameter: 2
+              value: 3
+            continue_on_error: true
+          - delay:
+              milliseconds: 700
+  - alias: Fan turned on - LED on color at full brightness; 1-tap countdown if none
+      is running
     conditions:
     - condition: trigger
       id: fan_on
     sequence:
+    - variables:
+        dur: '{{ as_timedelta(state_attr(fan_timer, ''duration'') or ''0'').total_seconds()
+          / 60 if is_state(fan_timer, ''active'') else levels[0] | float }}'
+        idx: '{{ [levels | select(''<'', dur - 0.01) | list | count, 3] | min }}'
     - if:
       - condition: template
         value_template: '{{ fan_led }}'
       then:
-      - action: zwave_js.set_config_parameter
-        target:
-          entity_id: '{{ fan }}'
-        data:
-          parameter: 15
-          value: '{{ bri_map[fan_on_bri] }}'
-        continue_on_error: true
+      - repeat:
+          for_each:
+          - p: 14
+            v: '{{ main_map[colors[idx]] }}'
+          - p: 15
+            v: '{{ bri_map[fan_on_bri] }}'
+          sequence:
+          - action: zwave_js.set_config_parameter
+            target:
+              entity_id: '{{ fan }}'
+            data:
+              parameter: '{{ repeat.item.p }}'
+              value: '{{ repeat.item.v }}'
+            continue_on_error: true
     - if:
       - condition: template
         value_template: '{{ not is_state(fan_timer, ''active'') }}'
@@ -504,7 +589,7 @@ actions:
           entity_id: '{{ fan_timer }}'
         data:
           duration: '{{ (levels[0] | int) * 60 }}'
-  - alias: Fan turned off - cancel the countdown, heat lamp off, dim LED
+  - alias: Fan turned off - cancel the countdown, heat lamp off, LED off color
     conditions:
     - condition: trigger
       id: fan_off
@@ -528,15 +613,24 @@ actions:
       - condition: template
         value_template: '{{ fan_led and trigger.to_state.state == ''off'' }}'
       then:
-      - action: zwave_js.set_config_parameter
-        target:
-          entity_id: '{{ fan }}'
-        data:
-          parameter: 15
-          value: '{{ bri_map[fan_off_bri] }}'
-        continue_on_error: true
-  - alias: Fan countdown started - fan on, LED color for the level, cover the heat
-      lamp
+      - repeat:
+          for_each:
+          - p: 14
+            v: '{{ main_map[fan_off_color] }}'
+          - p: 15
+            v: '{{ bri_map[fan_off_bri] }}'
+          - p: 2
+            v: 3
+          sequence:
+          - action: zwave_js.set_config_parameter
+            target:
+              entity_id: '{{ fan }}'
+            data:
+              parameter: '{{ repeat.item.p }}'
+              value: '{{ repeat.item.v }}'
+            continue_on_error: true
+  - alias: Fan countdown started - fan on; LED level color, or red flashing for the
+      run-on
     conditions:
     - condition: trigger
       id: fan_timer_start
@@ -545,6 +639,8 @@ actions:
         dur: '{{ as_timedelta(state_attr(fan_timer, ''duration'') or ''0'').total_seconds()
           / 60 }}'
         idx: '{{ [levels | select(''<'', dur - 0.01) | list | count, 3] | min }}'
+        is_runon: '{{ (runon | float) > 0 and (dur - (runon | float)) | abs < 0.05 }}'
+        fin: '{{ state_attr(fan_timer, ''finishes_at'') }}'
     - if:
       - condition: template
         value_template: '{{ not is_state(fan, ''on'') }}'
@@ -552,36 +648,84 @@ actions:
       - action: switch.turn_on
         target:
           entity_id: '{{ fan }}'
-    - if:
-      - condition: template
-        value_template: '{{ fan_led }}'
-      then:
-      - action: zwave_js.set_config_parameter
-        target:
-          entity_id: '{{ fan }}'
-        data:
-          parameter: '{{ fan_opp }}'
-          value: '{{ opp_map[colors[idx]] }}'
-        continue_on_error: true
-    - variables:
-        heat_left: '{{ ((as_datetime(state_attr(heat_timer, ''finishes_at'')) - now()).total_seconds())
-          if is_state(heat_timer, ''active'') and state_attr(heat_timer, ''finishes_at'')
-          else (heat_minutes | int) * 60 }}'
-        fan_left: '{{ ((as_datetime(state_attr(fan_timer, ''finishes_at'')) - now()).total_seconds())
-          if is_state(fan_timer, ''active'') and state_attr(fan_timer, ''finishes_at'')
-          else 0 }}'
-        needed: '{{ (heat_left | int) + (runon | int) * 60 }}'
-    - if:
-      - condition: template
-        value_template: '{{ is_state(heat, ''on'') and (fan_left | float) < (needed
-          | float) - 5 }}'
-      then:
-      - action: timer.start
-        target:
-          entity_id: '{{ fan_timer }}'
-        data:
-          duration: '{{ needed }}'
-  - alias: Fan countdown finished - humidity hold, else fan off
+      - wait_template: '{{ is_state(fan, ''on'') }}'
+        timeout: '00:00:15'
+        continue_on_timeout: true
+    - condition: template
+      value_template: '{{ fan_led and is_state(fan, ''on'') }}'
+    - choose:
+      - conditions:
+        - condition: template
+          value_template: '{{ is_runon and runon_flash }}'
+        sequence:
+        - action: zwave_js.set_config_parameter
+          target:
+            entity_id: '{{ fan }}'
+          data:
+            parameter: 14
+            value: '{{ main_map[fan_off_color] }}'
+          continue_on_error: true
+        - repeat:
+            while:
+            - condition: template
+              value_template: '{{ repeat.index < 400 and is_state(fan, ''on'') and
+                is_state(fan_timer, ''active'') and state_attr(fan_timer, ''finishes_at'')
+                == fin }}'
+            sequence:
+            - action: zwave_js.set_config_parameter
+              target:
+                entity_id: '{{ fan }}'
+              data:
+                parameter: 2
+                value: 2
+              continue_on_error: true
+            - delay:
+                seconds: 1
+            - action: zwave_js.set_config_parameter
+              target:
+                entity_id: '{{ fan }}'
+              data:
+                parameter: 2
+                value: 3
+              continue_on_error: true
+            - delay:
+                seconds: 1
+        - action: zwave_js.set_config_parameter
+          target:
+            entity_id: '{{ fan }}'
+          data:
+            parameter: 2
+            value: 3
+          continue_on_error: true
+        - if:
+          - condition: template
+            value_template: '{{ is_state(fan, ''on'') and not is_state(fan_timer,
+              ''active'') }}'
+          then:
+          - action: zwave_js.set_config_parameter
+            target:
+              entity_id: '{{ fan }}'
+            data:
+              parameter: 14
+              value: '{{ main_map[colors[0]] }}'
+            continue_on_error: true
+      default:
+      - repeat:
+          for_each:
+          - p: 14
+            v: '{{ main_map[colors[idx]] }}'
+          - p: 15
+            v: '{{ bri_map[fan_on_bri] }}'
+          sequence:
+          - action: zwave_js.set_config_parameter
+            target:
+              entity_id: '{{ fan }}'
+            data:
+              parameter: '{{ repeat.item.p }}'
+              value: '{{ repeat.item.v }}'
+            continue_on_error: true
+  - alias: Fan countdown finished - hold for the heat lamp, humidity hold, else fan
+      off
     conditions:
     - condition: trigger
       id: fan_timer_done
@@ -590,19 +734,16 @@ actions:
         hum_val: '{{ states(hum) | float(0) if hum not in [none, ''''] else 0 }}'
         run_min: '{{ (now() - states[fan].last_changed).total_seconds() / 60 if states[fan]
           is not none else 0 }}'
-        heat_left: '{{ ((as_datetime(state_attr(heat_timer, ''finishes_at'')) - now()).total_seconds())
-          if is_state(heat_timer, ''active'') and state_attr(heat_timer, ''finishes_at'')
-          else (heat_minutes | int) * 60 }}'
     - choose:
       - conditions:
         - condition: template
           value_template: '{{ is_state(heat, ''on'') }}'
         sequence:
-        - action: timer.start
-          target:
-            entity_id: '{{ fan_timer }}'
+        - action: logbook.log
           data:
-            duration: '{{ (heat_left | int) + (runon | int) * 60 }}'
+            name: Bath Fan & Heat Lamp
+            message: kept the fan running while the heat lamp is on
+            entity_id: '{{ fan }}'
       - conditions:
         - condition: template
           value_template: '{{ hum not in [none, ''''] and hum_val >= (hum_hold | float)
@@ -622,7 +763,7 @@ actions:
       - action: switch.turn_off
         target:
           entity_id: '{{ fan }}'
-  - alias: Heat lamp turned on - fan on (or heat lamp off), start the limit timer
+  - alias: Heat lamp turned on - limit timer, LED; turn the fan on only if it is off
     conditions:
     - condition: trigger
       id: heat_on
@@ -649,27 +790,20 @@ actions:
       - condition: template
         value_template: '{{ heat_led }}'
       then:
-      - action: zwave_js.set_config_parameter
-        target:
-          entity_id: '{{ heat }}'
-        data:
-          parameter: 15
-          value: '{{ bri_map[heat_on_bri] }}'
-        continue_on_error: true
-    - variables:
-        needed: '{{ ((heat_minutes | int) + (runon | int)) * 60 }}'
-        fan_left: '{{ ((as_datetime(state_attr(fan_timer, ''finishes_at'')) - now()).total_seconds())
-          if is_state(fan_timer, ''active'') and state_attr(fan_timer, ''finishes_at'')
-          else 0 }}'
-    - if:
-      - condition: template
-        value_template: '{{ (fan_left | float) < (needed | float) - 5 }}'
-      then:
-      - action: timer.start
-        target:
-          entity_id: '{{ fan_timer }}'
-        data:
-          duration: '{{ needed }}'
+      - repeat:
+          for_each:
+          - p: 14
+            v: '{{ main_map[heat_on_color] }}'
+          - p: 15
+            v: '{{ bri_map[heat_on_bri] }}'
+          sequence:
+          - action: zwave_js.set_config_parameter
+            target:
+              entity_id: '{{ heat }}'
+            data:
+              parameter: '{{ repeat.item.p }}'
+              value: '{{ repeat.item.v }}'
+            continue_on_error: true
     - if:
       - condition: template
         value_template: '{{ not is_state(fan, ''on'') }}'
@@ -677,22 +811,22 @@ actions:
       - action: switch.turn_on
         target:
           entity_id: '{{ fan }}'
-    - wait_template: '{{ is_state(fan, ''on'') }}'
-      timeout: '00:00:20'
-      continue_on_timeout: true
-    - if:
-      - condition: template
-        value_template: '{{ not wait.completed }}'
-      then:
-      - action: switch.turn_off
-        target:
-          entity_id: '{{ heat }}'
-      - action: logbook.log
-        data:
-          name: Bath Fan & Heat Lamp
-          message: turned the heat lamp off because the fan did not start
-          entity_id: '{{ heat }}'
-  - alias: Heat lamp turned off - cancel its timer, dim LED, fan run-on
+      - wait_template: '{{ is_state(fan, ''on'') }}'
+        timeout: '00:00:20'
+        continue_on_timeout: true
+      - if:
+        - condition: template
+          value_template: '{{ not wait.completed }}'
+        then:
+        - action: switch.turn_off
+          target:
+            entity_id: '{{ heat }}'
+        - action: logbook.log
+          data:
+            name: Bath Fan & Heat Lamp
+            message: turned the heat lamp off because the fan did not start
+            entity_id: '{{ heat }}'
+  - alias: Heat lamp turned off - cancel its timer, LED off color, fan run-on
     conditions:
     - condition: trigger
       id: heat_off
@@ -704,31 +838,45 @@ actions:
       - condition: template
         value_template: '{{ heat_led and trigger.to_state.state == ''off'' }}'
       then:
-      - action: zwave_js.set_config_parameter
-        target:
-          entity_id: '{{ heat }}'
-        data:
-          parameter: 15
-          value: '{{ bri_map[heat_off_bri] }}'
-        continue_on_error: true
+      - repeat:
+          for_each:
+          - p: 14
+            v: '{{ main_map[heat_off_color] }}'
+          - p: 15
+            v: '{{ bri_map[heat_off_bri] }}'
+          sequence:
+          - action: zwave_js.set_config_parameter
+            target:
+              entity_id: '{{ heat }}'
+            data:
+              parameter: '{{ repeat.item.p }}'
+              value: '{{ repeat.item.v }}'
+            continue_on_error: true
+    - condition: template
+      value_template: '{{ is_state(fan, ''on'') }}'
     - variables:
-        fan_dur: '{{ as_timedelta(state_attr(fan_timer, ''duration'') or ''0'').total_seconds()
-          / 60 }}'
         fan_left: '{{ ((as_datetime(state_attr(fan_timer, ''finishes_at'')) - now()).total_seconds())
           if is_state(fan_timer, ''active'') and state_attr(fan_timer, ''finishes_at'')
           else 0 }}'
-        lamp_set: '{{ (fan_dur - ((heat_minutes | int) + (runon | int))) | abs < 0.1
-          }}'
-    - if:
-      - condition: template
-        value_template: '{{ is_state(fan, ''on'') and (runon | int) > 0 and (lamp_set
-          or (fan_left | float) < (runon | int) * 60) }}'
-      then:
-      - action: timer.start
-        target:
-          entity_id: '{{ fan_timer }}'
-        data:
-          duration: '{{ (runon | int) * 60 }}'
+    - choose:
+      - conditions:
+        - condition: template
+          value_template: '{{ (runon | int) > 0 and (runon_mode == ''always'' or (fan_left
+            | float) < (runon | int) * 60) }}'
+        sequence:
+        - action: timer.start
+          target:
+            entity_id: '{{ fan_timer }}'
+          data:
+            duration: '{{ (runon | int) * 60 }}'
+      - conditions:
+        - condition: template
+          value_template: '{{ (runon | int) == 0 and not is_state(fan_timer, ''active'')
+            }}'
+        sequence:
+        - action: switch.turn_off
+          target:
+            entity_id: '{{ fan }}'
   - alias: Heat lamp limit reached - heat lamp off
     conditions:
     - condition: trigger
@@ -754,6 +902,33 @@ actions:
         name: Bath Fan & Heat Lamp
         message: started the fan on high humidity
         entity_id: '{{ fan }}'
+  - alias: Dusk or sunrise - switch the off-state LED brightness
+    conditions:
+    - condition: trigger
+      id: sun
+    sequence:
+    - if:
+      - condition: template
+        value_template: '{{ fan_led and is_state(fan, ''off'') }}'
+      then:
+      - action: zwave_js.set_config_parameter
+        target:
+          entity_id: '{{ fan }}'
+        data:
+          parameter: 15
+          value: '{{ bri_map[fan_off_bri] }}'
+        continue_on_error: true
+    - if:
+      - condition: template
+        value_template: '{{ heat_led and is_state(heat, ''off'') }}'
+      then:
+      - action: zwave_js.set_config_parameter
+        target:
+          entity_id: '{{ heat }}'
+        data:
+          parameter: 15
+          value: '{{ bri_map[heat_off_bri] }}'
+        continue_on_error: true
   - alias: Startup / saved - line up timers with the switches and set the LEDs
     conditions:
     - condition: trigger
@@ -761,8 +936,15 @@ actions:
     sequence:
     - if:
       - condition: template
+        value_template: '{{ is_state(heat, ''on'') and not is_state(fan, ''on'') }}'
+      then:
+      - action: switch.turn_off
+        target:
+          entity_id: '{{ heat }}'
+    - if:
+      - condition: template
         value_template: '{{ is_state(fan, ''on'') and not is_state(fan_timer, ''active'')
-          }}'
+          and not is_state(heat, ''on'') }}'
       then:
       - action: timer.start
         target:
@@ -777,13 +959,6 @@ actions:
       - action: timer.cancel
         target:
           entity_id: '{{ fan_timer }}'
-    - if:
-      - condition: template
-        value_template: '{{ is_state(heat, ''on'') and not is_state(fan, ''on'') }}'
-      then:
-      - action: switch.turn_off
-        target:
-          entity_id: '{{ heat }}'
     - if:
       - condition: template
         value_template: '{{ is_state(heat, ''on'') and not is_state(heat_timer, ''active'')
@@ -806,21 +981,23 @@ actions:
         dur: '{{ as_timedelta(state_attr(fan_timer, ''duration'') or ''0'').total_seconds()
           / 60 if is_state(fan_timer, ''active'') else levels[0] | float }}'
         idx: '{{ [levels | select(''<'', dur - 0.01) | list | count, 3] | min }}'
+        is_runon: '{{ is_state(fan_timer, ''active'') and (runon | float) > 0 and (dur
+          - (runon | float)) | abs < 0.05 }}'
         writes: |-
           {% set w = [] %}
           {% if fan_led %}
+            {% set fan_on = is_state(fan, 'on') %}
             {% set w = w + [
-              {'e': fan, 'p': 2, 'v': 0}, {'e': fan, 'p': 19, 'v': 1}, {'e': fan, 'p': 9, 'v': 1},
-              {'e': fan, 'p': 14, 'v': main_map[fan_off_color]},
-              {'e': fan, 'p': fan_opp, 'v': opp_map[colors[idx]]},
-              {'e': fan, 'p': 15, 'v': bri_map[fan_on_bri if is_state(fan, 'on') else fan_off_bri]}] %}
+              {'e': fan, 'p': 2, 'v': 3}, {'e': fan, 'p': 19, 'v': 1}, {'e': fan, 'p': 9, 'v': 1},
+              {'e': fan, 'p': 14, 'v': main_map[colors[idx] if fan_on and not is_runon else fan_off_color]},
+              {'e': fan, 'p': 15, 'v': bri_map[fan_on_bri if fan_on else fan_off_bri]}] %}
           {% endif %}
           {% if heat_led %}
+            {% set heat_on = is_state(heat, 'on') %}
             {% set w = w + [
-              {'e': heat, 'p': 2, 'v': 0}, {'e': heat, 'p': 19, 'v': 1},
-              {'e': heat, 'p': 14, 'v': main_map[heat_off_color]},
-              {'e': heat, 'p': heat_opp, 'v': opp_map[heat_on_color]},
-              {'e': heat, 'p': 15, 'v': bri_map[heat_on_bri if is_state(heat, 'on') else heat_off_bri]}] %}
+              {'e': heat, 'p': 2, 'v': 3}, {'e': heat, 'p': 19, 'v': 1},
+              {'e': heat, 'p': 14, 'v': main_map[heat_on_color if heat_on else heat_off_color]},
+              {'e': heat, 'p': 15, 'v': bri_map[heat_on_bri if heat_on else heat_off_bri]}] %}
             {% if heat_backstop %}
               {% set w = w + [{'e': heat, 'p': 3, 'v': heat_minutes | int}] %}
             {% endif %}
