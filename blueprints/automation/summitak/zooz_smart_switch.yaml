@@ -1,5 +1,5 @@
 blueprint:
-  name: Zooz Smart Switch Suite (ZEN71/72/76/77/32/35) v0.8.0-beta.1 BETA
+  name: Zooz Smart Switch Suite (ZEN71/72/76/77/32/35) v0.8.0-beta.2 BETA
   description: 'One blueprint to configure and automate Zooz Z-Wave switches: ZEN71/ZEN76
     (on/off), ZEN72/ZEN77 (dimmers), ZEN32/ZEN35 (scene controllers).
 
@@ -39,8 +39,12 @@ blueprint:
 
 
     Parameter maps verified against the Z-Wave JS device database (zwave-js config
-    files for ZEN71/72/76/77/32/35, Oct 2026). **Version:** 0.8.0-beta.1 (BETA - test
+    files for ZEN71/72/76/77/32/35, Oct 2026). **Version:** 0.8.0-beta.2 (BETA - test
     install only; production automations stay on 0.6.x until this is promoted)
+
+
+    **v0.8.0-beta.2:** Brings in the v0.7.1 production fix (Live LED race on quick
+    toggles).
 
 
     **v0.8.0-beta.1:** Brings in the v0.7.0 production change (optional Live LED
@@ -2667,20 +2671,31 @@ actions:
     sequence:
     - variables:
         model_params: '{{ param_map.get(model_key, {}) }}'
-    - action: zwave_js.set_config_parameter
-      continue_on_error: true
-      data:
-        parameter: '{{ model_params[''led_color''] }}'
-        value: '{{ live_color_now | int }}'
-      target:
-        device_id: '{{ controller_id }}'
-    - action: zwave_js.set_config_parameter
-      continue_on_error: true
-      data:
-        parameter: '{{ model_params[''led_brightness''] }}'
-        value: '{{ brightness_map_legacy[live_bri_now] | int }}'
-      target:
-        device_id: '{{ controller_id }}'
+    - alias: Write color and brightness for the state the light is in now; repeat if it changed meanwhile
+      repeat:
+        sequence:
+        - variables:
+            now_on: '{{ is_state(self_entity, ''on'') }}'
+            now_night: '{% set e = state_attr(''sun.sun'', ''elevation'') | float(0) %}{{ (e < (live_sunrise_elev | float)) if state_attr(''sun.sun'', ''rising'') else (e < (live_dusk_elev | float)) }}'
+            now_color: '{{ live_color_code[live_on_color if now_on else live_off_color] | int }}'
+            now_bri: '{{ brightness_map_legacy[live_on_bri if now_on else (live_off_bri_night if now_night else live_off_bri_day)] | int }}'
+        - action: zwave_js.set_config_parameter
+          continue_on_error: true
+          data:
+            parameter: '{{ model_params[''led_color''] }}'
+            value: '{{ now_color }}'
+          target:
+            device_id: '{{ controller_id }}'
+        - action: zwave_js.set_config_parameter
+          continue_on_error: true
+          data:
+            parameter: '{{ model_params[''led_brightness''] }}'
+            value: '{{ now_bri }}'
+          target:
+            device_id: '{{ controller_id }}'
+        until:
+        - condition: template
+          value_template: '{{ is_state(self_entity, ''on'') == now_on or repeat.index >= 3 }}'
   - alias: Apply configuration parameters to the switch
     conditions: "{{ trigger.id == 'HassStart'\n   or (trigger.id == 'AutomationUpdate'
       and this is defined\n       and (as_timestamp(now())\n            - as_timestamp(this.last_changed,

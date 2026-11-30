@@ -20,6 +20,7 @@ blueprints/automation/summitak/
   hvac_door_open_protection.yaml    HVAC door-open AC lockout (Ecobee) - HI only for now
   bath_fan_heatlamp.yaml            Bath exhaust fan + heat lamp: tap countdowns, heat lamp limit/interlock, LED colors, optional humidity
   fan_countdown.yaml                Fan shut-off countdown from a run-time slider, LED colors, switch auto-off backstop
+  zooz_new_device_alert.yaml        Alert (phone + HA bell) when a Zooz ZEN device is added, with a button to apply the Suite
 dashboards/
   az/lights-control.json            AZ "Lights" dashboard (storage-mode config)
   hi/lights-control.json            HI "Lights" dashboard (storage-mode config)

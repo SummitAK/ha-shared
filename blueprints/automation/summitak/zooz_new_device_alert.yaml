@@ -1,0 +1,111 @@
+blueprint:
+  name: Zooz New Switch Alert v1.0.0
+  description: 'Tells you when a Zooz ZEN switch, dimmer or scene controller is added
+    to Home Assistant, with a button to apply the Zooz Smart Switch Suite blueprint.
+
+
+    **How it works:** when Home Assistant registers a new device, this waits (up to
+    10 minutes) for the Z-Wave interview to report its maker and model. If it is a
+    Zooz model whose name starts with one of the listed prefixes (ZEN by default),
+    it sends a notification through your notify script, with a button that opens
+    Settings > Blueprints (tap "Zooz Smart Switch Suite", then pick the new switch),
+    and adds the same note, with links, to the Home Assistant notification bell.
+
+
+    The Suite blueprint itself runs once per switch, so the alert lives in this separate
+    one-per-home automation; otherwise every switch''s automation would send it.
+
+
+    **Needs:** a notify script that takes title, message and the optional url / url_title
+    fields (script.notify_all_registered_devices).
+
+
+    **Version:** 1.0.0
+
+
+    **v1.0.0:** First release.'
+  domain: automation
+  author: SummitAK
+  source_url: https://github.com/SummitAK/ha-shared/blob/main/blueprints/automation/summitak/zooz_new_device_alert.yaml
+  homeassistant:
+    min_version: 2024.10.0
+  input:
+    notify_script:
+      name: Notify script
+      description: Script that sends the alert. It gets title, message, url and url_title.
+      selector:
+        entity:
+          filter:
+          - domain: script
+    model_prefixes:
+      name: Model prefixes
+      description: Alert for Zooz models whose name starts with any of these.
+      default:
+      - ZEN
+      selector:
+        text:
+          multiple: true
+    suite_link:
+      name: Page the button opens
+      description: Settings > Blueprints by default, where the Suite's "Create automation"
+        is one tap away.
+      default: /config/blueprint/dashboard
+      selector:
+        text: {}
+mode: parallel
+max: 10
+triggers:
+- alias: A device was added
+  trigger: event
+  event_type: device_registry_updated
+  event_data:
+    action: create
+variables:
+  notify_script: !input notify_script
+  prefixes: !input model_prefixes
+  suite_link: !input suite_link
+  dev: '{{ trigger.event.data.device_id }}'
+actions:
+- alias: Wait for the Z-Wave interview to report maker and model
+  wait_template: '{{ (device_attr(dev, ''manufacturer'') or '''') != '''' and (device_attr(dev,
+    ''model'') or '''') not in ['''', ''Unknown''] }}'
+  timeout: 00:10:00
+  continue_on_timeout: false
+- variables:
+    maker: '{{ device_attr(dev, ''manufacturer'') or '''' }}'
+    model: '{{ device_attr(dev, ''model'') or '''' }}'
+    is_zooz: '{% set ns = namespace(ok=false) %}{% for p in prefixes %}{% if (model
+      | upper).startswith(p | upper) %}{% set ns.ok = true %}{% endif %}{% endfor %}{{
+      ''zooz'' in maker | lower and ns.ok }}'
+    name: '{{ device_attr(dev, ''name_by_user'') or device_attr(dev, ''name'') or model
+      }}'
+    node: '{% set ns = namespace(n='''') %}{% for i in device_attr(dev, ''identifiers'')
+      or [] %}{% if i[0] == ''zwave_js'' and i[1].split(''-'') | count == 2 %}{% set
+      ns.n = i[1].split(''-'')[1] %}{% endif %}{% endfor %}{{ ns.n }}'
+    area: '{{ area_name(dev) or ''no area yet'' }}'
+- condition: template
+  value_template: '{{ is_zooz }}'
+- action: persistent_notification.create
+  data:
+    notification_id: zooz_new_switch_{{ dev }}
+    title: 'New Zooz switch: {{ name }}'
+    message: '**{{ name }}** ({{ model }}{{ '', node '' ~ node if node else '''' }},
+      {{ area }}) was added to Home Assistant.
+
+
+      [Apply the Zooz Smart Switch Suite]({{ suite_link }}): tap **Zooz Smart Switch
+      Suite**, then **Create automation**, and pick this switch.
+
+      [Open the device](/config/devices/device/{{ dev }}) to rename it or set its area
+      first.'
+- action: script.turn_on
+  target:
+    entity_id: '{{ notify_script }}'
+  data:
+    variables:
+      title: 'New Zooz switch: {{ name }}'
+      message: '{{ name }} ({{ model }}{{ '', node '' ~ node if node else '''' }}, {{
+        area }}) was added. Tap to apply the Zooz Smart Switch Suite: pick "Zooz Smart
+        Switch Suite", then Create automation, and choose this switch.'
+      url: '{{ suite_link }}'
+      url_title: Apply Suite blueprint
