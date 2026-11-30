@@ -381,6 +381,27 @@
               "grid_options": {
                 "columns": 6
               }
+            },
+            {
+              "entity": "light.junior_suite_bath_js_bath_toilet_light",
+              "features": [
+                {
+                  "type": "light-brightness"
+                }
+              ],
+              "grid_options": {
+                "columns": 6
+              },
+              "name": "Bath Toilet",
+              "type": "tile"
+            },
+            {
+              "entity": "light.junior_suite_bath_js_bath_closet_light",
+              "grid_options": {
+                "columns": 6
+              },
+              "name": "Bath Closet",
+              "type": "tile"
             }
           ]
         },
