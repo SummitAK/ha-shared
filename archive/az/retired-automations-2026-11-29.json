@@ -1,13 +1,677 @@
 {
-  "note": "AZ automations deleted 2026-11-29 because blueprint automations replaced them. The evening-lights pair was replaced by the exterior Lighting Guard (lighting_guard.yaml); the six MS Bath tap-countdown automations by 'MS Bath Fan & Heat Lamp' (bath_fan_heatlamp.yaml). To restore one, POST its config to /api/config/automation/config/<id> or paste it into a new automation in YAML mode.",
+  "note": "AZ automations deleted 2026-11-29 because blueprint automations replaced them. The evening-lights pair was replaced by the exterior Lighting Guard (lighting_guard.yaml); the six MS Bath tap-countdown automations by 'MS Bath Fan & Heat Lamp' (bath_fan_heatlamp.yaml). To restore one, POST its config to /api/config/automation/config/<id> or paste it into a new automation in YAML mode. Also deleted, as they were used only by those automations: the two MS Bath LED blink scripts (restore with POST /api/config/script/config/<script id>), timer.ms_bath_fan_countdown and input_number.sunset_lights_lead_time (recreate in Settings > Helpers with the values listed).",
   "automations": {
-    "automation.evening_lights_on_before_sunset": {"id": "1778383435897", "alias": "Evening Lights On - Before Sunset (Adjustable)", "description": "Turns on the entry porch and rear deck lights ahead of sunset. Lead time is set by the 'Sunset Lights Lead Time' slider (currently 20 min; raise it in winter when daylight is shorter). Template trigger is required because a sun-trigger offset cannot read a helper. Each switch action continues on error so one unreachable node (e.g. Deck BBQ, which intermittently reports dead but still works) can't block the others.", "triggers": [{"trigger": "template", "value_template": "{{ states('sun.sun') != 'unknown' and now() >= as_datetime(state_attr('sun.sun','next_setting')) - timedelta(minutes=states('input_number.sunset_lights_lead_time') | int(20)) }}", "note": "Goes true once per day when now() passes next_setting minus the slider lead time; resets when next_setting rolls to the following day after sunset."}], "conditions": [], "actions": [{"action": "switch.turn_on", "target": {"entity_id": "switch.entry_porch_lights"}, "continue_on_error": true}, {"action": "switch.turn_on", "target": {"entity_id": "switch.deck_main_ceiling_lts"}, "continue_on_error": true}, {"action": "switch.turn_on", "target": {"entity_id": "switch.deck_bbq_area_clg_lts"}, "continue_on_error": true, "note": "Node 47 sometimes fails to ACK (dumb 4-way circuit) - command usually still works; continue_on_error keeps the run green for the others."}], "mode": "single"},
-    "automation.evening_lights_off_1030pm": {"id": "1778383819763", "alias": "Evening Lights Off at 10:30pm", "description": "Turns off the entry porch and rear deck lights at 10:30pm nightly. Each switch action continues on error so one unreachable node can't block the others.", "triggers": [{"trigger": "time", "at": "22:30:00"}], "conditions": [], "actions": [{"action": "switch.turn_off", "target": {"entity_id": "switch.entry_porch_lights"}, "continue_on_error": true}, {"action": "switch.turn_off", "target": {"entity_id": "switch.deck_main_ceiling_lts"}, "continue_on_error": true}, {"action": "switch.turn_off", "target": {"entity_id": "switch.deck_bbq_area_clg_lts"}, "continue_on_error": true, "note": "Node 47 sometimes fails to ACK (dumb 4-way circuit); command usually still works."}], "mode": "single"},
-    "automation.ms_bath_fan_tap_countdown_start": {"id": "1784040088629", "alias": "MS Bath Fan - Tap Countdown Start", "description": "Zooz ZEN71 top paddle taps on the MS Bath Fan/Heatlamp switch start an auto-off countdown: 1 tap = 10 min, 2 taps = 20 min, 3 taps = 30 min, 4 taps = 40 min. Also blinks the LED to match the tap count. Trigger fires on every event-entity state change (timestamp updates on each press) because repeated same-type taps do NOT change the event_type attribute — an attribute trigger misses them.", "triggers": [{"trigger": "state", "entity_id": "event.ms_bath_fan_heatlamp_scene_001", "not_from": ["unavailable", "unknown"], "not_to": ["unavailable", "unknown"], "note": "Fires on every key event; branches below filter to 1x-4x taps. Guards prevent firing on startup/availability transitions."}], "conditions": [], "actions": [{"choose": [{"conditions": [{"condition": "state", "entity_id": "event.ms_bath_fan_heatlamp_scene_001", "attribute": "event_type", "state": "KeyPressed"}], "sequence": [{"action": "switch.turn_on", "target": {"entity_id": "switch.master_suite_bath_ms_bath_fan_heatlamp"}}, {"action": "timer.start", "target": {"entity_id": "timer.ms_bath_fan_countdown"}, "data": {"duration": "00:10:00"}}, {"action": "script.ms_bath_fan_led_blink", "data": {"blink_count": 1}}]}, {"conditions": [{"condition": "state", "entity_id": "event.ms_bath_fan_heatlamp_scene_001", "attribute": "event_type", "state": "KeyPressed2x"}], "sequence": [{"action": "switch.turn_on", "target": {"entity_id": "switch.master_suite_bath_ms_bath_fan_heatlamp"}}, {"action": "timer.start", "target": {"entity_id": "timer.ms_bath_fan_countdown"}, "data": {"duration": "00:20:00"}}, {"action": "script.ms_bath_fan_led_blink", "data": {"blink_count": 2}}]}, {"conditions": [{"condition": "state", "entity_id": "event.ms_bath_fan_heatlamp_scene_001", "attribute": "event_type", "state": "KeyPressed3x"}], "sequence": [{"action": "switch.turn_on", "target": {"entity_id": "switch.master_suite_bath_ms_bath_fan_heatlamp"}}, {"action": "timer.start", "target": {"entity_id": "timer.ms_bath_fan_countdown"}, "data": {"duration": "00:30:00"}}, {"action": "script.ms_bath_fan_led_blink", "data": {"blink_count": 3}}]}, {"conditions": [{"condition": "state", "entity_id": "event.ms_bath_fan_heatlamp_scene_001", "attribute": "event_type", "state": "KeyPressed4x"}], "sequence": [{"action": "switch.turn_on", "target": {"entity_id": "switch.master_suite_bath_ms_bath_fan_heatlamp"}}, {"action": "timer.start", "target": {"entity_id": "timer.ms_bath_fan_countdown"}, "data": {"duration": "00:40:00"}}, {"action": "script.ms_bath_fan_led_blink", "data": {"blink_count": 4}}]}]}], "mode": "restart"},
-    "automation.ms_bath_fan_countdown_finished": {"id": "1784040096412", "alias": "MS Bath Fan - Countdown Finished", "description": "Turns off the MS Bath Fan/Heatlamp switch when the tap countdown timer finishes.", "triggers": [{"trigger": "timer.finished", "target": {"entity_id": "timer.ms_bath_fan_countdown"}}], "actions": [{"action": "switch.turn_off", "target": {"entity_id": "switch.master_suite_bath_ms_bath_fan_heatlamp"}}], "mode": "single"},
-    "automation.ms_bath_fan_cancel_countdown_on_manual_off": {"id": "1784040103752", "alias": "MS Bath Fan - Cancel Countdown on Manual Off", "description": "Cancels the active tap countdown timer if the MS Bath Fan/Heatlamp switch is turned off manually before it finishes, so a stale timer doesn't linger.", "triggers": [{"trigger": "state", "entity_id": "switch.master_suite_bath_ms_bath_fan_heatlamp", "to": "off"}], "conditions": [{"condition": "state", "entity_id": "timer.ms_bath_fan_countdown", "state": "active"}], "actions": [{"action": "timer.cancel", "target": {"entity_id": "timer.ms_bath_fan_countdown"}}], "mode": "single"},
-    "automation.ms_bath_shower_fan_tap_countdown_start": {"id": "1784041601127", "alias": "MS Bath Shower Fan - Tap Countdown Start", "description": "Zooz ZEN71 top paddle taps on the MS Bath Shower Fan switch start an auto-off countdown: 1 tap = 10 min, 2 taps = 20 min, 3 taps = 30 min, 4 taps = 40 min. Also blinks the LED to match the tap count. Trigger fires on every event-entity state change (timestamp updates on each press) because repeated same-type taps do NOT change the event_type attribute — an attribute trigger misses them.", "triggers": [{"trigger": "state", "entity_id": "event.ms_bath_shower_fan_scene_001", "not_from": ["unavailable", "unknown"], "not_to": ["unavailable", "unknown"], "note": "Fires on every key event; branches below filter to 1x-4x taps. Guards prevent firing on startup/availability transitions."}], "conditions": [], "actions": [{"choose": [{"conditions": [{"condition": "state", "entity_id": "event.ms_bath_shower_fan_scene_001", "attribute": "event_type", "state": "KeyPressed"}], "sequence": [{"action": "switch.turn_on", "target": {"entity_id": "switch.master_suite_bath_ms_bath_shower_fan"}}, {"action": "timer.start", "target": {"entity_id": "timer.ms_bath_shower_fan_countdown"}, "data": {"duration": "00:10:00"}}, {"action": "script.ms_bath_shower_fan_led_blink", "data": {"blink_count": 1}}]}, {"conditions": [{"condition": "state", "entity_id": "event.ms_bath_shower_fan_scene_001", "attribute": "event_type", "state": "KeyPressed2x"}], "sequence": [{"action": "switch.turn_on", "target": {"entity_id": "switch.master_suite_bath_ms_bath_shower_fan"}}, {"action": "timer.start", "target": {"entity_id": "timer.ms_bath_shower_fan_countdown"}, "data": {"duration": "00:20:00"}}, {"action": "script.ms_bath_shower_fan_led_blink", "data": {"blink_count": 2}}]}, {"conditions": [{"condition": "state", "entity_id": "event.ms_bath_shower_fan_scene_001", "attribute": "event_type", "state": "KeyPressed3x"}], "sequence": [{"action": "switch.turn_on", "target": {"entity_id": "switch.master_suite_bath_ms_bath_shower_fan"}}, {"action": "timer.start", "target": {"entity_id": "timer.ms_bath_shower_fan_countdown"}, "data": {"duration": "00:30:00"}}, {"action": "script.ms_bath_shower_fan_led_blink", "data": {"blink_count": 3}}]}, {"conditions": [{"condition": "state", "entity_id": "event.ms_bath_shower_fan_scene_001", "attribute": "event_type", "state": "KeyPressed4x"}], "sequence": [{"action": "switch.turn_on", "target": {"entity_id": "switch.master_suite_bath_ms_bath_shower_fan"}}, {"action": "timer.start", "target": {"entity_id": "timer.ms_bath_shower_fan_countdown"}, "data": {"duration": "00:40:00"}}, {"action": "script.ms_bath_shower_fan_led_blink", "data": {"blink_count": 4}}]}]}], "mode": "restart"},
-    "automation.ms_bath_shower_fan_countdown_finished": {"id": "1784041609449", "alias": "MS Bath Shower Fan - Countdown Finished", "description": "Turns off the MS Bath Shower Fan switch when its tap countdown timer finishes.", "triggers": [{"trigger": "timer.finished", "target": {"entity_id": "timer.ms_bath_shower_fan_countdown"}}], "actions": [{"action": "switch.turn_off", "target": {"entity_id": "switch.master_suite_bath_ms_bath_shower_fan"}}], "mode": "single"},
-    "automation.ms_bath_shower_fan_cancel_countdown_on_manual_off": {"id": "1784041616369", "alias": "MS Bath Shower Fan - Cancel Countdown on Manual Off", "description": "Cancels the active tap countdown timer if the MS Bath Shower Fan switch is turned off manually before it finishes.", "triggers": [{"trigger": "state", "entity_id": "switch.master_suite_bath_ms_bath_shower_fan", "to": "off"}], "conditions": [{"condition": "state", "entity_id": "timer.ms_bath_shower_fan_countdown", "state": "active"}], "actions": [{"action": "timer.cancel", "target": {"entity_id": "timer.ms_bath_shower_fan_countdown"}}], "mode": "single"}
+    "automation.evening_lights_on_before_sunset": {
+      "id": "1778383435897",
+      "alias": "Evening Lights On - Before Sunset (Adjustable)",
+      "description": "Turns on the entry porch and rear deck lights ahead of sunset. Lead time is set by the 'Sunset Lights Lead Time' slider (currently 20 min; raise it in winter when daylight is shorter). Template trigger is required because a sun-trigger offset cannot read a helper. Each switch action continues on error so one unreachable node (e.g. Deck BBQ, which intermittently reports dead but still works) can't block the others.",
+      "triggers": [
+        {
+          "trigger": "template",
+          "value_template": "{{ states('sun.sun') != 'unknown' and now() >= as_datetime(state_attr('sun.sun','next_setting')) - timedelta(minutes=states('input_number.sunset_lights_lead_time') | int(20)) }}",
+          "note": "Goes true once per day when now() passes next_setting minus the slider lead time; resets when next_setting rolls to the following day after sunset."
+        }
+      ],
+      "conditions": [],
+      "actions": [
+        {
+          "action": "switch.turn_on",
+          "target": {
+            "entity_id": "switch.entry_porch_lights"
+          },
+          "continue_on_error": true
+        },
+        {
+          "action": "switch.turn_on",
+          "target": {
+            "entity_id": "switch.deck_main_ceiling_lts"
+          },
+          "continue_on_error": true
+        },
+        {
+          "action": "switch.turn_on",
+          "target": {
+            "entity_id": "switch.deck_bbq_area_clg_lts"
+          },
+          "continue_on_error": true,
+          "note": "Node 47 sometimes fails to ACK (dumb 4-way circuit) - command usually still works; continue_on_error keeps the run green for the others."
+        }
+      ],
+      "mode": "single"
+    },
+    "automation.evening_lights_off_1030pm": {
+      "id": "1778383819763",
+      "alias": "Evening Lights Off at 10:30pm",
+      "description": "Turns off the entry porch and rear deck lights at 10:30pm nightly. Each switch action continues on error so one unreachable node can't block the others.",
+      "triggers": [
+        {
+          "trigger": "time",
+          "at": "22:30:00"
+        }
+      ],
+      "conditions": [],
+      "actions": [
+        {
+          "action": "switch.turn_off",
+          "target": {
+            "entity_id": "switch.entry_porch_lights"
+          },
+          "continue_on_error": true
+        },
+        {
+          "action": "switch.turn_off",
+          "target": {
+            "entity_id": "switch.deck_main_ceiling_lts"
+          },
+          "continue_on_error": true
+        },
+        {
+          "action": "switch.turn_off",
+          "target": {
+            "entity_id": "switch.deck_bbq_area_clg_lts"
+          },
+          "continue_on_error": true,
+          "note": "Node 47 sometimes fails to ACK (dumb 4-way circuit); command usually still works."
+        }
+      ],
+      "mode": "single"
+    },
+    "automation.ms_bath_fan_tap_countdown_start": {
+      "id": "1784040088629",
+      "alias": "MS Bath Fan - Tap Countdown Start",
+      "description": "Zooz ZEN71 top paddle taps on the MS Bath Fan/Heatlamp switch start an auto-off countdown: 1 tap = 10 min, 2 taps = 20 min, 3 taps = 30 min, 4 taps = 40 min. Also blinks the LED to match the tap count. Trigger fires on every event-entity state change (timestamp updates on each press) because repeated same-type taps do NOT change the event_type attribute — an attribute trigger misses them.",
+      "triggers": [
+        {
+          "trigger": "state",
+          "entity_id": "event.ms_bath_fan_heatlamp_scene_001",
+          "not_from": [
+            "unavailable",
+            "unknown"
+          ],
+          "not_to": [
+            "unavailable",
+            "unknown"
+          ],
+          "note": "Fires on every key event; branches below filter to 1x-4x taps. Guards prevent firing on startup/availability transitions."
+        }
+      ],
+      "conditions": [],
+      "actions": [
+        {
+          "choose": [
+            {
+              "conditions": [
+                {
+                  "condition": "state",
+                  "entity_id": "event.ms_bath_fan_heatlamp_scene_001",
+                  "attribute": "event_type",
+                  "state": "KeyPressed"
+                }
+              ],
+              "sequence": [
+                {
+                  "action": "switch.turn_on",
+                  "target": {
+                    "entity_id": "switch.master_suite_bath_ms_bath_fan_heatlamp"
+                  }
+                },
+                {
+                  "action": "timer.start",
+                  "target": {
+                    "entity_id": "timer.ms_bath_fan_countdown"
+                  },
+                  "data": {
+                    "duration": "00:10:00"
+                  }
+                },
+                {
+                  "action": "script.ms_bath_fan_led_blink",
+                  "data": {
+                    "blink_count": 1
+                  }
+                }
+              ]
+            },
+            {
+              "conditions": [
+                {
+                  "condition": "state",
+                  "entity_id": "event.ms_bath_fan_heatlamp_scene_001",
+                  "attribute": "event_type",
+                  "state": "KeyPressed2x"
+                }
+              ],
+              "sequence": [
+                {
+                  "action": "switch.turn_on",
+                  "target": {
+                    "entity_id": "switch.master_suite_bath_ms_bath_fan_heatlamp"
+                  }
+                },
+                {
+                  "action": "timer.start",
+                  "target": {
+                    "entity_id": "timer.ms_bath_fan_countdown"
+                  },
+                  "data": {
+                    "duration": "00:20:00"
+                  }
+                },
+                {
+                  "action": "script.ms_bath_fan_led_blink",
+                  "data": {
+                    "blink_count": 2
+                  }
+                }
+              ]
+            },
+            {
+              "conditions": [
+                {
+                  "condition": "state",
+                  "entity_id": "event.ms_bath_fan_heatlamp_scene_001",
+                  "attribute": "event_type",
+                  "state": "KeyPressed3x"
+                }
+              ],
+              "sequence": [
+                {
+                  "action": "switch.turn_on",
+                  "target": {
+                    "entity_id": "switch.master_suite_bath_ms_bath_fan_heatlamp"
+                  }
+                },
+                {
+                  "action": "timer.start",
+                  "target": {
+                    "entity_id": "timer.ms_bath_fan_countdown"
+                  },
+                  "data": {
+                    "duration": "00:30:00"
+                  }
+                },
+                {
+                  "action": "script.ms_bath_fan_led_blink",
+                  "data": {
+                    "blink_count": 3
+                  }
+                }
+              ]
+            },
+            {
+              "conditions": [
+                {
+                  "condition": "state",
+                  "entity_id": "event.ms_bath_fan_heatlamp_scene_001",
+                  "attribute": "event_type",
+                  "state": "KeyPressed4x"
+                }
+              ],
+              "sequence": [
+                {
+                  "action": "switch.turn_on",
+                  "target": {
+                    "entity_id": "switch.master_suite_bath_ms_bath_fan_heatlamp"
+                  }
+                },
+                {
+                  "action": "timer.start",
+                  "target": {
+                    "entity_id": "timer.ms_bath_fan_countdown"
+                  },
+                  "data": {
+                    "duration": "00:40:00"
+                  }
+                },
+                {
+                  "action": "script.ms_bath_fan_led_blink",
+                  "data": {
+                    "blink_count": 4
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mode": "restart"
+    },
+    "automation.ms_bath_fan_countdown_finished": {
+      "id": "1784040096412",
+      "alias": "MS Bath Fan - Countdown Finished",
+      "description": "Turns off the MS Bath Fan/Heatlamp switch when the tap countdown timer finishes.",
+      "triggers": [
+        {
+          "trigger": "timer.finished",
+          "target": {
+            "entity_id": "timer.ms_bath_fan_countdown"
+          }
+        }
+      ],
+      "actions": [
+        {
+          "action": "switch.turn_off",
+          "target": {
+            "entity_id": "switch.master_suite_bath_ms_bath_fan_heatlamp"
+          }
+        }
+      ],
+      "mode": "single"
+    },
+    "automation.ms_bath_fan_cancel_countdown_on_manual_off": {
+      "id": "1784040103752",
+      "alias": "MS Bath Fan - Cancel Countdown on Manual Off",
+      "description": "Cancels the active tap countdown timer if the MS Bath Fan/Heatlamp switch is turned off manually before it finishes, so a stale timer doesn't linger.",
+      "triggers": [
+        {
+          "trigger": "state",
+          "entity_id": "switch.master_suite_bath_ms_bath_fan_heatlamp",
+          "to": "off"
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "state",
+          "entity_id": "timer.ms_bath_fan_countdown",
+          "state": "active"
+        }
+      ],
+      "actions": [
+        {
+          "action": "timer.cancel",
+          "target": {
+            "entity_id": "timer.ms_bath_fan_countdown"
+          }
+        }
+      ],
+      "mode": "single"
+    },
+    "automation.ms_bath_shower_fan_tap_countdown_start": {
+      "id": "1784041601127",
+      "alias": "MS Bath Shower Fan - Tap Countdown Start",
+      "description": "Zooz ZEN71 top paddle taps on the MS Bath Shower Fan switch start an auto-off countdown: 1 tap = 10 min, 2 taps = 20 min, 3 taps = 30 min, 4 taps = 40 min. Also blinks the LED to match the tap count. Trigger fires on every event-entity state change (timestamp updates on each press) because repeated same-type taps do NOT change the event_type attribute — an attribute trigger misses them.",
+      "triggers": [
+        {
+          "trigger": "state",
+          "entity_id": "event.ms_bath_shower_fan_scene_001",
+          "not_from": [
+            "unavailable",
+            "unknown"
+          ],
+          "not_to": [
+            "unavailable",
+            "unknown"
+          ],
+          "note": "Fires on every key event; branches below filter to 1x-4x taps. Guards prevent firing on startup/availability transitions."
+        }
+      ],
+      "conditions": [],
+      "actions": [
+        {
+          "choose": [
+            {
+              "conditions": [
+                {
+                  "condition": "state",
+                  "entity_id": "event.ms_bath_shower_fan_scene_001",
+                  "attribute": "event_type",
+                  "state": "KeyPressed"
+                }
+              ],
+              "sequence": [
+                {
+                  "action": "switch.turn_on",
+                  "target": {
+                    "entity_id": "switch.master_suite_bath_ms_bath_shower_fan"
+                  }
+                },
+                {
+                  "action": "timer.start",
+                  "target": {
+                    "entity_id": "timer.ms_bath_shower_fan_countdown"
+                  },
+                  "data": {
+                    "duration": "00:10:00"
+                  }
+                },
+                {
+                  "action": "script.ms_bath_shower_fan_led_blink",
+                  "data": {
+                    "blink_count": 1
+                  }
+                }
+              ]
+            },
+            {
+              "conditions": [
+                {
+                  "condition": "state",
+                  "entity_id": "event.ms_bath_shower_fan_scene_001",
+                  "attribute": "event_type",
+                  "state": "KeyPressed2x"
+                }
+              ],
+              "sequence": [
+                {
+                  "action": "switch.turn_on",
+                  "target": {
+                    "entity_id": "switch.master_suite_bath_ms_bath_shower_fan"
+                  }
+                },
+                {
+                  "action": "timer.start",
+                  "target": {
+                    "entity_id": "timer.ms_bath_shower_fan_countdown"
+                  },
+                  "data": {
+                    "duration": "00:20:00"
+                  }
+                },
+                {
+                  "action": "script.ms_bath_shower_fan_led_blink",
+                  "data": {
+                    "blink_count": 2
+                  }
+                }
+              ]
+            },
+            {
+              "conditions": [
+                {
+                  "condition": "state",
+                  "entity_id": "event.ms_bath_shower_fan_scene_001",
+                  "attribute": "event_type",
+                  "state": "KeyPressed3x"
+                }
+              ],
+              "sequence": [
+                {
+                  "action": "switch.turn_on",
+                  "target": {
+                    "entity_id": "switch.master_suite_bath_ms_bath_shower_fan"
+                  }
+                },
+                {
+                  "action": "timer.start",
+                  "target": {
+                    "entity_id": "timer.ms_bath_shower_fan_countdown"
+                  },
+                  "data": {
+                    "duration": "00:30:00"
+                  }
+                },
+                {
+                  "action": "script.ms_bath_shower_fan_led_blink",
+                  "data": {
+                    "blink_count": 3
+                  }
+                }
+              ]
+            },
+            {
+              "conditions": [
+                {
+                  "condition": "state",
+                  "entity_id": "event.ms_bath_shower_fan_scene_001",
+                  "attribute": "event_type",
+                  "state": "KeyPressed4x"
+                }
+              ],
+              "sequence": [
+                {
+                  "action": "switch.turn_on",
+                  "target": {
+                    "entity_id": "switch.master_suite_bath_ms_bath_shower_fan"
+                  }
+                },
+                {
+                  "action": "timer.start",
+                  "target": {
+                    "entity_id": "timer.ms_bath_shower_fan_countdown"
+                  },
+                  "data": {
+                    "duration": "00:40:00"
+                  }
+                },
+                {
+                  "action": "script.ms_bath_shower_fan_led_blink",
+                  "data": {
+                    "blink_count": 4
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mode": "restart"
+    },
+    "automation.ms_bath_shower_fan_countdown_finished": {
+      "id": "1784041609449",
+      "alias": "MS Bath Shower Fan - Countdown Finished",
+      "description": "Turns off the MS Bath Shower Fan switch when its tap countdown timer finishes.",
+      "triggers": [
+        {
+          "trigger": "timer.finished",
+          "target": {
+            "entity_id": "timer.ms_bath_shower_fan_countdown"
+          }
+        }
+      ],
+      "actions": [
+        {
+          "action": "switch.turn_off",
+          "target": {
+            "entity_id": "switch.master_suite_bath_ms_bath_shower_fan"
+          }
+        }
+      ],
+      "mode": "single"
+    },
+    "automation.ms_bath_shower_fan_cancel_countdown_on_manual_off": {
+      "id": "1784041616369",
+      "alias": "MS Bath Shower Fan - Cancel Countdown on Manual Off",
+      "description": "Cancels the active tap countdown timer if the MS Bath Shower Fan switch is turned off manually before it finishes.",
+      "triggers": [
+        {
+          "trigger": "state",
+          "entity_id": "switch.master_suite_bath_ms_bath_shower_fan",
+          "to": "off"
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "state",
+          "entity_id": "timer.ms_bath_shower_fan_countdown",
+          "state": "active"
+        }
+      ],
+      "actions": [
+        {
+          "action": "timer.cancel",
+          "target": {
+            "entity_id": "timer.ms_bath_shower_fan_countdown"
+          }
+        }
+      ],
+      "mode": "single"
+    }
+  },
+  "scripts": {
+    "script.ms_bath_fan_led_blink": {
+      "alias": "MS Bath Fan LED Blink",
+      "description": "LED feedback for the MS Bath Fan Heatlamp Zooz ZEN71: blinks the status LED a given number of times to confirm the selected countdown duration. Toggles Configuration Parameter 2 (LED Indicator) between 'Always on' (3) and 'Always off' (2), then restores it to the default 'On when load is off' (0). Requires Parameter 19 (LED confirm-configuration-change flash) disabled on this device so the device doesn't add its own extra flash on each config write.",
+      "mode": "queued",
+      "max": 4,
+      "fields": {
+        "blink_count": {
+          "name": "Blink Count",
+          "description": "Number of times to blink the LED",
+          "required": true,
+          "example": 2,
+          "selector": {
+            "number": {
+              "min": 1,
+              "max": 10,
+              "step": 1,
+              "mode": "box"
+            }
+          }
+        }
+      },
+      "sequence": [
+        {
+          "repeat": {
+            "count": "{{ blink_count | int(1) }}",
+            "sequence": [
+              {
+                "action": "zwave_js.set_config_parameter",
+                "target": {
+                  "entity_id": "switch.master_suite_bath_ms_bath_fan_heatlamp"
+                },
+                "data": {
+                  "parameter": "2",
+                  "value": "3",
+                  "value_size": 1,
+                  "value_format": 1
+                }
+              },
+              {
+                "delay": {
+                  "milliseconds": 700
+                }
+              },
+              {
+                "action": "zwave_js.set_config_parameter",
+                "target": {
+                  "entity_id": "switch.master_suite_bath_ms_bath_fan_heatlamp"
+                },
+                "data": {
+                  "parameter": "2",
+                  "value": "2",
+                  "value_size": 1,
+                  "value_format": 1
+                }
+              },
+              {
+                "delay": {
+                  "milliseconds": 700
+                }
+              }
+            ]
+          }
+        },
+        {
+          "action": "zwave_js.set_config_parameter",
+          "target": {
+            "entity_id": "switch.master_suite_bath_ms_bath_fan_heatlamp"
+          },
+          "data": {
+            "parameter": "2",
+            "value": "0",
+            "value_size": 1,
+            "value_format": 1
+          },
+          "note": "Restore default LED Indicator behavior (on when load is off) so normal status indication resumes."
+        }
+      ]
+    },
+    "script.ms_bath_shower_fan_led_blink": {
+      "alias": "MS Bath Shower Fan LED Blink",
+      "description": "LED feedback for the MS Bath Shower Fan Zooz ZEN71: blinks the status LED a given number of times to confirm the selected countdown duration. Toggles Configuration Parameter 2 (LED Indicator) between 'Always on' (3) and 'Always off' (2), then restores it to the default 'On when load is off' (0). Requires Parameter 19 (LED confirm-configuration-change flash) disabled on this device so the device doesn't add its own extra flash on each config write.",
+      "mode": "queued",
+      "max": 4,
+      "fields": {
+        "blink_count": {
+          "name": "Blink Count",
+          "description": "Number of times to blink the LED",
+          "required": true,
+          "example": 2,
+          "selector": {
+            "number": {
+              "min": 1,
+              "max": 10,
+              "step": 1,
+              "mode": "box"
+            }
+          }
+        }
+      },
+      "sequence": [
+        {
+          "repeat": {
+            "count": "{{ blink_count | int(1) }}",
+            "sequence": [
+              {
+                "action": "zwave_js.set_config_parameter",
+                "target": {
+                  "entity_id": "switch.master_suite_bath_ms_bath_shower_fan"
+                },
+                "data": {
+                  "parameter": "2",
+                  "value": "3",
+                  "value_size": 1,
+                  "value_format": 1
+                }
+              },
+              {
+                "delay": {
+                  "milliseconds": 700
+                }
+              },
+              {
+                "action": "zwave_js.set_config_parameter",
+                "target": {
+                  "entity_id": "switch.master_suite_bath_ms_bath_shower_fan"
+                },
+                "data": {
+                  "parameter": "2",
+                  "value": "2",
+                  "value_size": 1,
+                  "value_format": 1
+                }
+              },
+              {
+                "delay": {
+                  "milliseconds": 700
+                }
+              }
+            ]
+          }
+        },
+        {
+          "action": "zwave_js.set_config_parameter",
+          "target": {
+            "entity_id": "switch.master_suite_bath_ms_bath_shower_fan"
+          },
+          "data": {
+            "parameter": "2",
+            "value": "0",
+            "value_size": 1,
+            "value_format": 1
+          },
+          "note": "Restore default LED Indicator behavior (on when load is off) so normal status indication resumes."
+        }
+      ]
+    }
+  },
+  "helpers": {
+    "timer.ms_bath_fan_countdown": {
+      "id": "ms_bath_fan_countdown",
+      "name": "MS Bath Fan Countdown",
+      "icon": "mdi:fan-clock",
+      "duration": "0:10:00",
+      "restore": false
+    },
+    "input_number.sunset_lights_lead_time": {
+      "id": "sunset_lights_lead_time",
+      "name": "Sunset Lights Lead Time",
+      "icon": "mdi:weather-sunset-down",
+      "min": 0,
+      "max": 120,
+      "step": 5,
+      "unit_of_measurement": "min",
+      "mode": "slider"
+    }
   }
 }
