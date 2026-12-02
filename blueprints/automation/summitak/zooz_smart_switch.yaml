@@ -1,5 +1,5 @@
 blueprint:
-  name: Zooz Smart Switch Suite (ZEN71/72/76/77/32/35) v0.7.2
+  name: Zooz Smart Switch Suite (ZEN71/72/76/77/32/35) v0.7.3
   description: 'One blueprint to configure and automate Zooz Z-Wave switches: ZEN71/ZEN76
     (on/off), ZEN72/ZEN77 (dimmers), ZEN32/ZEN35 (scene controllers).
 
@@ -36,7 +36,14 @@ blueprint:
 
 
     Parameter maps verified against the Z-Wave JS device database (zwave-js config
-    files for ZEN71/72/76/77/32/35, Oct 2026). **Version:** 0.7.2
+    files for ZEN71/72/76/77/32/35, Oct 2026). **Version:** 0.7.3
+
+
+    **v0.7.3:** Direct-link check. A few seconds after the switch turns
+    on or off, each light in Directly control these lights is compared with it; any
+    that disagrees is re-read from the device (read only, nothing is switched), so
+    a lost Z-Wave report no longer leaves Home Assistant, and the linked switch''s
+    LED, showing the wrong state. Still wrong after the re-read is noted in the logbook.
 
 
     **v0.7.2:** The settings run (Home Assistant start or a save) now ends with a
@@ -1024,6 +1031,7 @@ trigger_variables:
   mirror_entity_tv: !input mirror_entity
   controller_tv: !input zooz_switch
   live_led_tv: !input cfg_live_led
+  dl_tv: !input direct_link_targets
 variables:
   controller_id: !input zooz_switch
   mirror_entity: !input mirror_entity
@@ -1375,6 +1383,16 @@ triggers:
   attribute: elevation
   above: !input live_sunrise_elevation
   enabled: '{{ live_led_tv }}'
+- alias: Direct-link check - switch turned on
+  id: LinkCheck
+  trigger: template
+  value_template: '{% set ents = device_entities(controller_tv) %}{% set e = (ents | select(''match'', ''light\.'') | list + ents | select(''match'', ''switch\.'') | list) | first | default('''') %}{{ e != '''' and is_state(e, ''on'') }}'
+  enabled: '{{ dl_tv not in [none, '''', []] }}'
+- alias: Direct-link check - switch turned off
+  id: LinkCheck
+  trigger: template
+  value_template: '{% set ents = device_entities(controller_tv) %}{% set e = (ents | select(''match'', ''light\.'') | list + ents | select(''match'', ''switch\.'') | list) | first | default('''') %}{{ e != '''' and is_state(e, ''off'') }}'
+  enabled: '{{ dl_tv not in [none, '''', []] }}'
 actions:
 - choose:
   - alias: Handle a button event
@@ -1581,6 +1599,31 @@ actions:
         until:
         - condition: template
           value_template: '{{ is_state(self_entity, ''on'') == now_on or repeat.index >= 3 }}'
+  - alias: Direct-link check - re-read linked lights that disagree with this switch
+    conditions: '{{ trigger.id == ''LinkCheck'' and self_entity != '''' }}'
+    sequence:
+    - alias: Give the association command and the linked switch's report time to arrive
+      delay: 00:00:05
+    - variables:
+        want_on: '{{ is_state(self_entity, ''on'') }}'
+        mismatched: '{% set ns = namespace(m=[]) %}{% for t in (direct_link_targets if direct_link_targets is list else [direct_link_targets]) | reject(''in'', [none, '''']) | list %}{% if states(t) in [''on'', ''off''] and is_state(t, ''on'') != want_on %}{% set ns.m = ns.m + [t] %}{% endif %}{% endfor %}{{ ns.m }}'
+    - condition: template
+      value_template: '{{ states(self_entity) in [''on'', ''off''] and mismatched | length > 0 }}'
+    - alias: Re-read the disagreeing lights from the devices (read only)
+      action: zwave_js.refresh_value
+      continue_on_error: true
+      data:
+        entity_id: '{{ mismatched }}'
+        refresh_all_values: false
+    - delay: 00:00:04
+    - variables:
+        still_wrong: '{{ mismatched | select(''is_state'', ''on'' if not want_on else ''off'') | list }}'
+    - alias: Note in the logbook what was corrected or is still wrong
+      action: logbook.log
+      data:
+        name: Zooz Smart Switch
+        entity_id: '{{ self_entity }}'
+        message: '{{ device_model }} direct link: {{ mismatched | join('', '') }} disagreed with {{ self_entity }} ({{ ''on'' if want_on else ''off'' }}); {{ (''still wrong after re-read: '' ~ still_wrong | join('', '')) if still_wrong else ''corrected by re-read'' }}'
   - alias: Apply configuration parameters to the switch
     conditions: "{{ trigger.id == 'HassStart'\n   or (trigger.id == 'AutomationUpdate'
       and this is defined\n       and (as_timestamp(now())\n            - as_timestamp(this.last_changed,
