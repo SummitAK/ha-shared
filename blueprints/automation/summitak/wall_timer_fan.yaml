@@ -1,0 +1,553 @@
+blueprint:
+  name: Wall Timer Fan (Shelly Wave) v1.0.0
+  description: >-
+    One automation per exhaust fan that runs on a wall countdown timer (for example
+    a Leviton 60-minute timer) with a Shelly Wave 1PM / 1PM Mini relay behind it, so
+    the timer keeps working on its own while Home Assistant sees the fan, reads its
+    power and can run it too.
+
+
+    **Countdown:** runs started at the wall timer are left to the timer, so its
+    presets and extended-on modes are never cut short. Runs started from Home
+    Assistant (dashboard, app, voice, automations) turn off after the run-time
+    slider. Moving the slider restarts a Home Assistant countdown that is running.
+    An optional cap turns off wall-timer runs after a set time anyway.
+
+
+    **Shelly settings:** written every time Home Assistant starts and every time
+    this automation is saved, so a factory reset or firmware update cannot leave
+    the relay set up wrong: SW1 switch type (default Follow switch), state after
+    power failure (default Always off), SW1 detached mode (default No change;
+    firmware 14.x only) and the relay's own auto-off timer as a backstop (default
+    off; note it also ends wall-timer runs). Each write that the firmware does not
+    support is skipped, and the Logbook names the firmware.
+
+
+    **State check:** when the power reading and the switch state disagree (the fan
+    is drawing power but Home Assistant does not show it on, or shows it on with no
+    power draw) the switch state is re-read from the Shelly. A fan that stays on
+    with no power draw after the re-read is reported, since that usually means a
+    failed motor or a tripped wall timer. The state is also re-read at startup if
+    it is unknown.
+
+
+    **Alerts (optional):** pick the Shelly's overheat and over-current sensors and a
+    notify script (one that takes title and message, such as
+    script.notify_all_registered_devices) to be told about faults. Everything is
+    also written to the Logbook.
+
+
+    **Needs:** a timer helper (Restore on) and a number helper (slider) for the run
+    time in minutes.
+
+
+    **Version:** 1.0.0
+
+
+    **v1.0.0:** First release (AZ Powder Room, JS Bath Toilet and 3rd BR Bath fans;
+    replaces Fan Countdown with "Leave runs started at the device to its own timer"
+    for Shelly-on-wall-timer fans).
+  domain: automation
+  author: SummitAK
+  source_url: https://github.com/SummitAK/ha-shared/blob/main/blueprints/automation/summitak/wall_timer_fan.yaml
+  homeassistant:
+    min_version: 2024.10.0
+  input:
+    fan_section:
+      name: Fan
+      icon: mdi:fan-clock
+      input:
+        fan_switch:
+          name: Shelly relay (fan switch)
+          description: The switch entity of the Shelly Wave relay that powers the fan.
+          selector:
+            entity:
+              filter:
+                - integration: zwave_js
+                  domain: switch
+        power_sensor:
+          name: Shelly power sensor (W)
+          description: The same Shelly's power reading in watts.
+          selector:
+            entity:
+              filter:
+                - integration: zwave_js
+                  domain: sensor
+                  device_class: power
+        countdown_timer:
+          name: Countdown timer
+          description: A timer helper with Restore turned on.
+          selector:
+            entity:
+              filter:
+                - domain: timer
+        run_time:
+          name: Run time (minutes)
+          description: A number helper (slider) holding the run time in minutes for runs started from Home Assistant.
+          selector:
+            entity:
+              filter:
+                - domain: input_number
+        device_run_cap:
+          name: Cap on runs started at the wall timer (minutes, 0 = never)
+          description: >-
+            Wall-timer runs are normally left to the timer. Set a cap to have Home
+            Assistant turn the fan off after this long anyway (for example 1440 = 24
+            hours, to end a forgotten extended-on run).
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 1440
+              step: 15
+              mode: box
+              unit_of_measurement: min
+    shelly_section:
+      name: Shelly settings (written at startup and on save)
+      icon: mdi:cog
+      collapsed: true
+      input:
+        sw1_type:
+          name: SW1 switch type
+          description: Follow switch keeps the relay in step with the wall timer.
+          default: follow
+          selector:
+            select:
+              options:
+                - label: No change
+                  value: no_change
+                - label: Follow switch
+                  value: follow
+                - label: Change on toggle
+                  value: toggle
+                - label: Momentary switch
+                  value: momentary
+        sw1_detached:
+          name: SW1 detached mode (firmware 14.x and later)
+          description: >-
+            Detached means the SW1 input no longer switches the relay (Home
+            Assistant still sees it). Use it only where the wall timer's output
+            cannot drive SW1 cleanly, for example phantom voltage on SW1.
+          default: no_change
+          selector:
+            select:
+              options:
+                - label: No change
+                  value: no_change
+                - label: Attached (SW1 switches the relay)
+                  value: attached
+                - label: Detached
+                  value: detached
+        power_failure:
+          name: State after power failure
+          default: always_off
+          selector:
+            select:
+              options:
+                - label: No change
+                  value: no_change
+                - label: Always off
+                  value: always_off
+                - label: Previous state
+                  value: previous
+        relay_backstop:
+          name: Relay auto-off backstop (minutes, 0 = off)
+          description: >-
+            The Shelly's own auto-off timer, which works with Home Assistant down.
+            It applies to every run, including wall-timer runs, so leave it at 0
+            unless the wall timer has no long extended-on mode. Written on every
+            start and save (0 clears it).
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 540
+              step: 5
+              mode: box
+              unit_of_measurement: min
+    check_section:
+      name: State check
+      icon: mdi:sync
+      collapsed: true
+      input:
+        power_threshold:
+          name: Power that means the fan is running (W)
+          default: 5
+          selector:
+            number:
+              min: 1
+              max: 100
+              step: 1
+              mode: box
+              unit_of_measurement: W
+        check_delay:
+          name: Seconds a mismatch must last before the state is re-read
+          description: The Shelly reports power at most every 30 s by default, so keep this above 30.
+          default: 60
+          selector:
+            number:
+              min: 5
+              max: 300
+              step: 5
+              mode: box
+              unit_of_measurement: s
+    alert_section:
+      name: Alerts (optional)
+      icon: mdi:bell-alert
+      collapsed: true
+      input:
+        fault_sensors:
+          name: Fault sensors
+          description: The Shelly's overheat and over-current binary sensors (and over-voltage on firmware that has one).
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - integration: zwave_js
+                  domain: binary_sensor
+        notify_script:
+          name: Notify script
+          description: A script that takes title and message. Leave empty for Logbook only.
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: script
+        alert_no_power:
+          name: Alert when the fan is on but draws no power
+          default: true
+          selector:
+            boolean: {}
+
+mode: queued
+max: 20
+max_exceeded: silent
+
+triggers:
+  - alias: Fan turned on
+    trigger: state
+    entity_id: !input fan_switch
+    from: "off"
+    to: "on"
+    id: fan_on
+  - alias: Fan turned off or lost
+    trigger: state
+    entity_id: !input fan_switch
+    from: "on"
+    id: fan_off
+  - alias: Countdown finished
+    trigger: event
+    event_type: timer.finished
+    event_data:
+      entity_id: !input countdown_timer
+    id: timer_done
+  - alias: Run time changed
+    trigger: state
+    entity_id: !input run_time
+    not_from:
+      - unavailable
+      - unknown
+    not_to:
+      - unavailable
+      - unknown
+    id: run_time
+  - alias: Drawing power
+    trigger: numeric_state
+    entity_id: !input power_sensor
+    above: !input power_threshold
+    for:
+      seconds: !input check_delay
+    id: power_high
+  - alias: Power draw stopped
+    trigger: numeric_state
+    entity_id: !input power_sensor
+    below: !input power_threshold
+    for:
+      seconds: !input check_delay
+    id: power_low
+  - alias: Fan on for the check delay
+    trigger: state
+    entity_id: !input fan_switch
+    to: "on"
+    for:
+      seconds: !input check_delay
+    id: on_check
+  - alias: Shelly fault reported
+    trigger: state
+    entity_id: !input fault_sensors
+    to: "on"
+    id: fault
+  - alias: Home Assistant started
+    trigger: homeassistant
+    event: start
+    id: setup
+  - alias: Automations reloaded (this one saved)
+    trigger: event
+    event_type: automation_reloaded
+    id: setup
+
+variables:
+  fan: !input fan_switch
+  power: !input power_sensor
+  countdown: !input countdown_timer
+  run_time: !input run_time
+  device_cap: !input device_run_cap
+  sw1_type: !input sw1_type
+  sw1_detached: !input sw1_detached
+  power_failure: !input power_failure
+  relay_backstop: !input relay_backstop
+  threshold: !input power_threshold
+  notify_script: !input notify_script
+  alert_no_power: !input alert_no_power
+  fan_name: "{{ state_attr(fan, 'friendly_name') or fan }}"
+
+actions:
+  - variables:
+      minutes: "{{ states(run_time) | int(60) }}"
+      cap: "{{ device_cap | int(0) }}"
+  - choose:
+      - alias: Fan on - count down runs started from Home Assistant
+        conditions:
+          - condition: trigger
+            id: fan_on
+        sequence:
+          - variables:
+              device_started: >-
+                {{ trigger.to_state.context.user_id is none
+                   and trigger.to_state.context.parent_id is none }}
+          - if:
+              - condition: template
+                value_template: "{{ device_started }}"
+            then:
+              - if:
+                  - condition: template
+                    value_template: "{{ cap > 0 }}"
+                then:
+                  - action: timer.start
+                    target:
+                      entity_id: "{{ countdown }}"
+                    data:
+                      duration: "{{ cap * 60 }}"
+              - action: logbook.log
+                data:
+                  name: Wall Timer Fan
+                  message: >-
+                    started at the wall timer - left to the timer{{ ' (cap ' ~ cap ~ ' min)' if cap > 0 else '' }}
+                  entity_id: "{{ fan }}"
+            else:
+              - action: timer.start
+                target:
+                  entity_id: "{{ countdown }}"
+                data:
+                  duration: "{{ minutes * 60 }}"
+
+      - alias: Fan off - cancel the countdown
+        conditions:
+          - condition: trigger
+            id: fan_off
+        sequence:
+          - action: timer.cancel
+            target:
+              entity_id: "{{ countdown }}"
+
+      - alias: Countdown finished - fan off
+        conditions:
+          - condition: trigger
+            id: timer_done
+          - condition: state
+            entity_id: !input fan_switch
+            state: "on"
+        sequence:
+          - action: switch.turn_off
+            target:
+              entity_id: "{{ fan }}"
+
+      - alias: Run time changed - restart a Home Assistant countdown that is running
+        conditions:
+          - condition: trigger
+            id: run_time
+          - condition: state
+            entity_id: !input fan_switch
+            state: "on"
+          - condition: state
+            entity_id: !input countdown_timer
+            state: active
+          - alias: The running countdown was started from the old slider value (not a wall-timer cap)
+            condition: template
+            value_template: >-
+              {% set m = trigger.from_state.state | int(0) %}
+              {{ state_attr(countdown, 'duration') == '%d:%02d:00' % (m // 60, m % 60) }}
+        sequence:
+          - action: timer.start
+            target:
+              entity_id: "{{ countdown }}"
+            data:
+              duration: "{{ minutes * 60 }}"
+
+      - alias: Drawing power but not shown on - re-read the switch
+        conditions:
+          - condition: trigger
+            id: power_high
+          - condition: not
+            conditions:
+              - condition: state
+                entity_id: !input fan_switch
+                state: "on"
+        sequence:
+          - action: zwave_js.refresh_value
+            data:
+              entity_id: "{{ fan }}"
+            continue_on_error: true
+          - action: logbook.log
+            data:
+              name: Wall Timer Fan
+              message: >-
+                drawing {{ states(power) }} W while shown {{ states(fan) }} - switch state re-read
+              entity_id: "{{ fan }}"
+
+      - alias: Shown on but no power draw - re-read, then report
+        conditions:
+          - condition: trigger
+            id:
+              - power_low
+              - on_check
+          - condition: state
+            entity_id: !input fan_switch
+            state: "on"
+          - condition: numeric_state
+            entity_id: !input power_sensor
+            below: !input power_threshold
+        sequence:
+          - action: zwave_js.refresh_value
+            data:
+              entity_id:
+                - "{{ fan }}"
+                - "{{ power }}"
+            continue_on_error: true
+          - delay:
+              seconds: 15
+          - if:
+              - condition: state
+                entity_id: !input fan_switch
+                state: "on"
+              - condition: numeric_state
+                entity_id: !input power_sensor
+                below: !input power_threshold
+            then:
+              - action: logbook.log
+                data:
+                  name: Wall Timer Fan
+                  message: >-
+                    on but drawing {{ states(power) }} W after a re-read - check the fan motor and the wall timer
+                  entity_id: "{{ fan }}"
+              - if:
+                  - condition: template
+                    value_template: "{{ alert_no_power and notify_script not in ['', none] }}"
+                then:
+                  - action: script.turn_on
+                    target:
+                      entity_id: "{{ notify_script }}"
+                    data:
+                      variables:
+                        title: "{{ fan_name }}"
+                        message: >-
+                          {{ fan_name }} is on but drawing {{ states(power) }} W. Check the fan motor and the wall timer.
+            else:
+              - action: logbook.log
+                data:
+                  name: Wall Timer Fan
+                  message: "state re-read after a power mismatch - now {{ states(fan) }}, {{ states(power) }} W"
+                  entity_id: "{{ fan }}"
+
+      - alias: Shelly fault - log and notify
+        conditions:
+          - condition: trigger
+            id: fault
+        sequence:
+          - variables:
+              fault_name: "{{ state_attr(trigger.entity_id, 'friendly_name') or trigger.entity_id }}"
+          - action: logbook.log
+            data:
+              name: Wall Timer Fan
+              message: "fault reported: {{ fault_name }}"
+              entity_id: "{{ fan }}"
+          - if:
+              - condition: template
+                value_template: "{{ notify_script not in ['', none] }}"
+            then:
+              - action: script.turn_on
+                target:
+                  entity_id: "{{ notify_script }}"
+                data:
+                  variables:
+                    title: "{{ fan_name }} fault"
+                    message: "{{ fault_name }} reported by the {{ fan_name }} Shelly relay."
+
+      - alias: Startup / saved - write the Shelly settings and line up the state
+        conditions:
+          - condition: trigger
+            id: setup
+          - alias: Home Assistant start, or this automation was just saved
+            condition: template
+            value_template: >-
+              {{ trigger.platform == 'homeassistant'
+                 or (this is defined and (as_timestamp(now()) - as_timestamp(this.last_changed, 0)) < 15) }}
+        sequence:
+          - variables:
+              writes: >-
+                {% set types = {'momentary': 0, 'follow': 1, 'toggle': 2} %}
+                {% set w = [] %}
+                {% if sw1_type in types %}
+                  {% set w = w + [{'p': 1, 'v': types[sw1_type]}] %}
+                {% endif %}
+                {% if sw1_detached in ['attached', 'detached'] %}
+                  {% set w = w + [{'p': 7, 'v': 1 if sw1_detached == 'detached' else 0}] %}
+                {% endif %}
+                {% if power_failure in ['always_off', 'previous'] %}
+                  {% set w = w + [{'p': 17, 'v': 1 if power_failure == 'always_off' else 0}] %}
+                {% endif %}
+                {% set w = w + [{'p': 25, 'v': 0}, {'p': 19, 'v': (relay_backstop | int(0)) * 60}] %}
+                {{ w }}
+          - repeat:
+              for_each: "{{ writes }}"
+              sequence:
+                - action: zwave_js.set_config_parameter
+                  target:
+                    entity_id: "{{ fan }}"
+                  data:
+                    parameter: "{{ repeat.item.p }}"
+                    value: "{{ repeat.item.v }}"
+                  continue_on_error: true
+          - if:
+              - condition: state
+                entity_id: !input fan_switch
+                state:
+                  - unknown
+                  - unavailable
+            then:
+              - action: zwave_js.refresh_value
+                data:
+                  entity_id: "{{ fan }}"
+                continue_on_error: true
+          - if:
+              - condition: state
+                entity_id: !input fan_switch
+                state: "off"
+              - condition: not
+                conditions:
+                  - condition: state
+                    entity_id: !input countdown_timer
+                    state: idle
+            then:
+              - action: timer.cancel
+                target:
+                  entity_id: "{{ countdown }}"
+          - action: logbook.log
+            data:
+              name: Wall Timer Fan
+              message: >-
+                settings written (firmware {{ device_attr(device_id(fan), 'sw_version') or 'unknown' }}):
+                SW1 {{ sw1_type }}, detached {{ sw1_detached }}, after power failure {{ power_failure }},
+                relay backstop {{ relay_backstop | int(0) }} min
+              entity_id: "{{ fan }}"
