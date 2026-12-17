@@ -1,5 +1,5 @@
 blueprint:
-  name: Wall Timer Fan (Shelly Wave) v1.0.0
+  name: Wall Timer Fan (Shelly Wave) v1.1.0
   description: >-
     One automation per exhaust fan that runs on a wall countdown timer (for example
     a Leviton 60-minute timer) with a Shelly Wave 1PM / 1PM Mini relay behind it, so
@@ -41,7 +41,16 @@ blueprint:
     time in minutes.
 
 
-    **Version:** 1.0.0
+    **Electrical (optional):** Breaker Panel and Breaker Circuit are stored with
+    each fan's automation and written to the Logbook at startup and on save, so the
+    breaker to lock out can be found per fan.
+
+
+    **Version:** 1.1.0
+
+
+    **v1.1.0:** New optional Breaker Panel and Breaker Circuit fields (same as the
+    Zooz Smart Switch Suite). Existing automations are unchanged.
 
 
     **v1.0.0:** First release (AZ Powder Room, JS Bath Toilet and 3rd BR Bath fans;
@@ -219,6 +228,23 @@ blueprint:
           default: true
           selector:
             boolean: {}
+    electrical_section:
+      name: Electrical identification (optional)
+      icon: mdi:flash
+      collapsed: true
+      input:
+        breaker_panel:
+          name: Breaker Panel
+          description: The panel that feeds this fan, e.g. Utility Room.
+          default: ""
+          selector:
+            text: {}
+        breaker_circuit:
+          name: Breaker Circuit
+          description: The circuit number in that panel.
+          default: ""
+          selector:
+            text: {}
 
 mode: queued
 max: 20
@@ -300,6 +326,8 @@ variables:
   threshold: !input power_threshold
   notify_script: !input notify_script
   alert_no_power: !input alert_no_power
+  breaker_panel: !input breaker_panel
+  breaker_circuit: !input breaker_circuit
   fan_name: "{{ state_attr(fan, 'friendly_name') or fan }}"
 
 actions:
@@ -549,5 +577,7 @@ actions:
               message: >-
                 settings written (firmware {{ device_attr(device_id(fan), 'sw_version') or 'unknown' }}):
                 SW1 {{ sw1_type }}, detached {{ sw1_detached }}, after power failure {{ power_failure }},
-                relay backstop {{ relay_backstop | int(0) }} min
+                relay backstop {{ relay_backstop | int(0) }} min{{
+                '; breaker ' ~ breaker_panel ~ ' circuit ' ~ breaker_circuit
+                if breaker_panel or breaker_circuit else '' }}
               entity_id: "{{ fan }}"
